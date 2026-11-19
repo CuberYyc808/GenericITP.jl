@@ -70,10 +70,16 @@ end
     osculating_orbit(a, E, L, Q)
 
 Semi-latus rectum and eccentricity of the bound orbit with these constants, from the two largest roots
-r_a = p/(1-e), r_p = p/(1+e). `nothing` when the orbit has no bound part (r_2, r_3 complex or r_3 >= r_2).
+r_a = p/(1-e), r_p = p/(1+e). `nothing` when the orbit has no bound part (r_2, r_3 complex or r_3 >= r_2). A circular
+orbit (r_a = r_p, found as a conjugate pair within rounding) gives e = 0.
 """
 function osculating_orbit(a, E, L, Q)
     z = radial_roots_sorted(a, E, L, Q)
+    # nearly circular: the double root r_a = r_p comes out as a pair with a tiny imaginary part
+    if abs(imag(z[1])) > 0 && abs(imag(z[1])) < 1e-6 * real(z[1]) && imag(z[3]) == 0 && real(z[3]) < real(z[1])
+        rc = real(z[1])
+        return (p=rc, e=0.0, r1=rc, r2=rc, r3=real(z[3]), r4=real(z[4]))
+    end
     (maximum(abs(imag(z[k])) for k in 1:3) > 1e-12 * abs(real(z[1])) || real(z[2]) <= real(z[3])) && return nothing
     ra, rp = real(z[1]), real(z[2])
     (p=2ra * rp / (ra + rp), e=(ra - rp) / (ra + rp), r1=ra, r2=rp, r3=real(z[3]), r4=real(z[4]))

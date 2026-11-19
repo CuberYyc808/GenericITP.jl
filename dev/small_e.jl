@@ -11,13 +11,19 @@ if isfile(file)
 else
     d = [0.005, 0.01, 0.02, 0.04, 0.08, 0.15, 0.3]
     ps = G.KG.kerr_geo_separatrix(a, es, x)
-    Fn = NTuple{3,Float64}[]
-    for di in d
-        t = @elapsed F = gsn_fluxes(a, ps + di, es, x); push!(Fn, F)
-        @printf("GSN flux d = %.3f: %s (%.0f s)\n", di, F, t); flush(stdout)
+    ffile = joinpath(out, "gsn_$tag.toml")
+    if isfile(ffile)
+        R = G.TOML.parsefile(ffile); Fn = [Tuple(Float64.(v)) for v in R["F"]]; Fu = Tuple(Float64.(R["Fu"]))
+    else
+        Fn = NTuple{3,Float64}[]
+        for di in d
+            t = @elapsed F = gsn_fluxes(a, ps + di, es, x); push!(Fn, F)
+            @printf("GSN flux d = %.3f: %s (%.0f s)\n", di, F, t); flush(stdout)
+        end
+        Es, Ls, Qs = G.constants_pex(a, ps, es, x); _, ru = G.separatrix_energy(a, Ls, Qs, ps / (1 + es), Es)
+        t = @elapsed Fu = gsn_fluxes(a, ru, 0.0, x); @printf("GSN flux unstable orbit r_u = %.6f: %s (%.0f s)\n", ru, Fu, t)
+        open(io -> G.TOML.print(io, Dict("d" => d, "F" => [collect(F) for F in Fn], "Fu" => collect(Fu))), ffile, "w")
     end
-    Es, Ls, Qs = G.constants_pex(a, ps, es, x); _, ru = G.separatrix_energy(a, Ls, Qs, ps / (1 + es), Es)
-    t = @elapsed Fu = gsn_fluxes(a, ru, 0.0, x); @printf("GSN flux unstable orbit r_u = %.6f: %s (%.0f s)\n", ru, Fu, t)
     Fu = abs(x) == 1 ? (Fu[1], Fu[2], 0.0) : Fu
     t = @elapsed tb = build_flux_table(a, es, x, d, Fn, collect(Fu); mu=mu, file=file); @printf("table built in %.0f s\n", t)
     write_flux_table(file, tb)

@@ -155,8 +155,14 @@ function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4
     for k in 1:nd
         d, p, e, x = dd[k], tn[k].p, ep[k], xp[k]
         he = min(1e-3, e / 2)
-        up = lnN(KG.kerr_geo_separatrix(a, e + he, x_s) + d, e + he, x); dn = lnN(KG.kerr_geo_separatrix(a, e - he, x_s) + d, e - he, x)
-        push!(ce, ntuple(j -> (up[j] - dn[j]) / 2he, 3))
+        if he > 1e-7
+            up = lnN(KG.kerr_geo_separatrix(a, e + he, x_s) + d, e + he, x); dn = lnN(KG.kerr_geo_separatrix(a, e - he, x_s) + d, e - he, x)
+            push!(ce, ntuple(j -> (up[j] - dn[j]) / 2he, 3))
+        else                                   # (nearly) circular: one-sided
+            he = 1e-6
+            up = lnN(KG.kerr_geo_separatrix(a, e + he, x_s) + d, e + he, x); dn = lnN(KG.kerr_geo_separatrix(a, e, x_s) + d, e, x)
+            push!(ce, ntuple(j -> (up[j] - dn[j]) / he, 3))
+        end
         if eq
             push!(cx, (0.0, 0.0, 0.0))
         else

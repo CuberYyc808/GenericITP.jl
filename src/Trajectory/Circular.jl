@@ -151,28 +151,23 @@ end
 Transition from the ISSO of inclination x (ISCO for x = +-1). The reference point lambda_ref is the last downward
 crossing of r_I, with polar phase chi_a there. The history starts at Ori-Thorne time L0.
 
-Small eccentricity (the regular small-e branch): the same equations, with an epicycle of radial phase `phase` added to
-the start state; its amplitude is shot so that the osculating eccentricity of the constants at Ori-Thorne time `L_e`
-(adiabatic branch) is `e`. The natural small parameter is e p / s_x, s_x ~ mu^(2/5) the Ori-Thorne width: below it the
-inward drift is faster than the epicycle and there are no radial turning points near the plunge. e = 0 gives the
-circular trajectory exactly.
+Small eccentricity (the regular small-e branch): the same equations, with an epicycle of amplitude e r and radial phase
+`phase` added to the start state (e is the eccentricity at the start of the history, Ori-Thorne time L0; the osculating
+eccentricity of the constants is not used because the quasi-circular inspiral itself has an osculating e ~ 1e-4 from its
+radial drift). The trajectory depends smoothly on e and is the circular one at e = 0. The natural small parameter is
+e p / s_x, s_x ~ mu^(2/5) the Ori-Thorne width: below it the inward drift is faster than the epicycle and there are no
+radial turning points near the plunge. `info["e_last_apocentre"]` is the eccentricity at the last apocentre when there
+is one (the definition of e on the eccentric branch).
 """
-function isso_trajectory(a, x, mu, chi_a; e=0.0, phase=0.0, isso::ISSOData=isso_data_cached(a, x), L0=-60.0, L_e=-20.0)
+function isso_trajectory(a, x, mu, chi_a; e=0.0, phase=0.0, isso::ISSOData=isso_data_cached(a, x), L0=-60.0)
     I = isso; eq = abs(x) == 1
     rLR = photon_ring_radius(a, I.L, I.Q)
     M = CircularModel(a, Float64(mu), eq, I.kE, I.kL, I.kQ, I.rI, rLR, (I.rI + rLR) / 2, horizons(a)[1])
     st = circular_start(I, M; L0=L0); y0 = copy(st.y0)
     R = circular_run(M, st.λ0, y0)
-    A = 0.0
-    λe = ot_scales(I, mu).sl * L_e                  # where e is defined: Ori-Thorne time L_e, still on the adiabatic branch
-    if e > 0                                        # amplitude of the start epicycle, shot to the osculating e at L_e
-        A = e * st.y0[1]
-        for _ in 1:12
-            y0 = add_epicycle!(copy(st.y0), M, A, phase); R = circular_run(M, st.λ0, y0)
-            el = osculating_e(M, R, λe)
-            abs(el / e - 1) < 1e-9 && break
-            A *= e / el
-        end
+    A = e * st.y0[1]                                # epicycle amplitude: eccentricity e of the start state
+    if e > 0
+        y0 = add_epicycle!(copy(st.y0), M, A, phase); R = circular_run(M, st.λ0, y0)
     end
     for _ in 1:6                                    # r(lambda) and the constants do not depend on chi: shift chi0
         d = mod(R.sol(R.crossings[end])[3] - chi_a + pi, 2pi) - pi
@@ -181,7 +176,7 @@ function isso_trajectory(a, x, mu, chi_a; e=0.0, phase=0.0, isso::ISSOData=isso_
     end
     λI = R.crossings[end]; yL = R.sol.u[end]; λL = R.sol.t[end]
     H = handover(a, yL, eq)
-    info = Dict{String,Any}("kind" => "circular", "a" => a, "e" => e, "L_e" => L_e, "e_last_apocentre" => last_apocentre_e(M, R),
+    info = Dict{String,Any}("kind" => "circular", "a" => a, "e" => e, "e_last_apocentre" => last_apocentre_e(M, R),
         "epicycle_amplitude" => A, "phase" => phase, "x" => x, "mu" => mu, "chi_a" => chi_a, "L0" => L0,
         "r_ISSO" => I.rI, "kE" => I.kE, "kL" => I.kL, "kQ" => I.kQ, "lambda0" => st.λ0, "lambda_ref" => λI,
         "apocentres" => Float64[], "radial_apocentres" => R.apocentres, "turns_before_ref" => (R.sol(λI)[5] - y0[5]) / 2pi,

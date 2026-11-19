@@ -1,6 +1,6 @@
 # Regression of the full waveform and of the e = 0 trajectory against the production code (Cluster only).
 #   1. eccentric (a = 0.9, e = 0.85, x = 1, U = 0.5): itp_waveform vs GenericPlunge.plunge_waveform on the production
-#      anchor trajectory, same window, same configs: sampled spectrum and h(u).
+#      anchor trajectory, same window, production (Letter Figure 1 "fid") configs: sampled spectrum and h(u).
 #   2. ISSO (a = 0.9, x = 0.5): isso_trajectory vs the production build_isso.
 #   PROD_CODE=<dir with anchor_traj.jl> PROD_INPUTS=<dir with anchor/>  julia --project=<Fig. 1 env> regression_waveform.jl
 using GenericITP, Test, Printf
@@ -18,7 +18,13 @@ const INPUTS = ENV["PROD_INPUTS"]
     t0 = time(); R = itp_waveform(T; lambda_rel=λrel, window=w); t1 = time() - t0
     po = GP.PlungeOrbit(P.T, :anchor, λrel, λLR, T.info["r_LR"], nothing, Dict{String,Any}())
     gw = GP.WindowConfig(extension_angle=nothing, extension_t=w.extension_t, past_margin=0.0)
-    t0 = time(); G = GP.plunge_waveform(po; window=gw); t2 = time() - t0
+    # GenericPlunge with the Letter Figure 1 "fid" settings = the GenericITP defaults
+    t0 = time()
+    G = GP.plunge_waveform(po; window=gw,
+        spec=GP.SpectrumConfig(omega_max=12.0, omega_min=1e-6, rtol=1e-12, rtol_glob=1e-13, max_evals=200000),
+        source=GP.SourceConfig(factor=2),
+        conv=GP.ConvolutionConfig(ytab_tol=1e-13, stab_tol=1e-15, fallback_yopts=(method="Riccati", tol=1e-13)))
+    t2 = time() - t0
     a, b = R.modes[1], G.modes[1]
     @printf("ITP %.0f s, %d evaluations, status %s; GenericPlunge %.0f s, %d evaluations, status %s\n",
             t1, a.spectrum.neval, a.spectrum.status, t2, b.spectrum.neval, b.spectrum.status)

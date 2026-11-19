@@ -10,13 +10,13 @@ Base.@kwdef struct ConvolutionConfig
     theta_obs::Float64 = 1.1
     mu::Float64 = 1.0
     Lint::Float64 = 8.0                    # r* length of a radial table interval
-    ytab_tol::Float64 = 1e-12              # Chebyshev tail of a radial interval relative to the interval maximum
+    ytab_tol::Float64 = 1e-13              # Chebyshev tail of a radial interval relative to the interval maximum
     ytab_ppw::Float64 = 0.5                # first try of a radial interval: 20 (+ ytab_ppw |omega| Lint outside the horizon zone) points
     ntheta::Int = 24                       # first try of the theta table; grown until the tail is below stab_tol
-    stab_tol::Float64 = 1e-14
+    stab_tol::Float64 = 1e-15
     y_rel_noise::Float64 = 1e-12           # relative scatter of GSN Y_solution values (tests t16, t17 of plunge_ext)
     yopts::NamedTuple = NamedTuple()       # extra GSN Y_radial keywords; do not set the order N (N >= 160 broke old versions)
-    fallback_yopts::Union{Nothing,NamedTuple} = nothing   # retry a failed frequency with these Y_radial keywords, e.g. (method="Riccati", tol=1e-13); nothing = ISEM only
+    fallback_yopts::Union{Nothing,NamedTuple} = (method="Riccati", tol=1e-13)   # retry a failed frequency with these Y_radial keywords; nothing = ISEM only
 end
 
 struct ModeAmplitude

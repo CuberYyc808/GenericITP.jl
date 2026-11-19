@@ -16,12 +16,12 @@
 Base.@kwdef struct SpectrumConfig
     w_start::Float64 = 0.1
     n0::Int = 16; nmax::Int = 256; maxdepth::Int = 6; hmax::Float64 = 1.0; minwidth_frac::Float64 = 1 / 16
-    rtol::Float64 = 1e-10; rtol_glob::Float64 = 1e-11; cnoise::Float64 = 10.0   # rtol_glob V5: 1e-13
+    rtol::Float64 = 1e-12; rtol_glob::Float64 = 1e-13; cnoise::Float64 = 10.0   # production values (Letter Figure 1 "fid")
     rel_local::Float64 = 1e-9; abs_floor::Float64 = 1e-14; nstop::Int = 2
-    omega_max::Float64 = 8.0             # hard cap on |omega| (reported when reached); source nodes are built to resolve it
+    omega_max::Float64 = 12.0            # hard cap on |omega| (reported when reached); source nodes are built to resolve it
     w_stop_min::Float64 = Inf            # the outer stopping rule may end the march only beyond this |omega|; Inf = always march to omega_max
                                          # (the rule stopped long OT sources at W ~ 2.5 with 10% tail errors, t22)
-    omega_min::Float64 = 1e-4            # hard floor of the inner march (V5 1e-6; 1e-3 breaks the tail at u - u_LR ~ 1000)
+    omega_min::Float64 = 1e-6            # hard floor of the inner march (1e-3 breaks the tail at u - u_LR ~ 1000)
     trem::Float64 = 1e-2
     accept::Symbol = :double             # :double (V5: accept the level-2n panel after checking all new points) or :subset (spot check of nsub points;
                                          # cheaper, but it left a 14% ripple on the circular OT a=0 tail, t22c)
@@ -29,7 +29,7 @@ Base.@kwdef struct SpectrumConfig
     q_in::Float64 = 8.0                  # inner panels [b / q_in, b] (V5: 2)
     n0_in::Int = 8                       # n0 of the inner panels (V5: n0)
     du_check::Float64 = 2.0
-    max_evals::Int = 30000               # soft budget of new real-frequency evaluations
+    max_evals::Int = 200000              # soft budget of new real-frequency evaluations
     max_seconds::Float64 = Inf           # soft wall-time budget of the sampler
     verbose::Bool = false
 end

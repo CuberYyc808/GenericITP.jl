@@ -11,7 +11,7 @@ Base.@kwdef struct SourceConfig
     lambda_c_offset::Float64 = 0.05
     sigma_min::Float64 = -30.8
     ntab::Int = 4000
-    factor::Int = 1
+    factor::Int = 2
     mmax::Int = 2                   # largest |m| the nodes must resolve
 end
 

@@ -1,0 +1,117 @@
+# The ITP trajectory: forced legs on both sides of the reference point, joined at the light ring to the closed-form
+# KerrGeodesics plunge geodesic.
+#
+# Eccentric orbits (Sec. II D): reference = the last apocentre, lambda_a = 0. The forward leg runs to r_LR, where sigma = 0
+# and the forced geodesic IS a geodesic, so the hand-over to KerrGeodesics is exact (no projection). The backward leg runs
+# through n_back earlier apocentres. Coordinates t, phi, v, psi of the forced legs are shifted by constants so that they
+# agree with the geodesic's conventions: v = t + r* and psi = phi + horizon_azimuth vanish on the future horizon.
+
+struct ITPTrajectory{MT} <: AbstractSourceTrajectory
+    a::Float64
+    model::MT
+    forward::Any; backward::Any              # dense solutions on [lambda_split, lambda_LR] and [lambda_past, lambda_split]
+    λsplit::Float64
+    λLR::Float64                             # end of the forced legs (r = r_LR of the separatrix constants)
+    λtaper::Float64                          # start of the turn-off (r = r_f)
+    λpast::Float64
+    λlast::Float64                           # start of the final infall on the forward leg
+    geodesic::GeodesicTrajectory
+    λKG::Float64                             # Mino time of the hand-over on the geodesic
+    dt::Float64; dphi::Float64; dv::Float64; dpsi::Float64
+    E::Float64; L::Float64; Q::Float64       # constants of the plunge geodesic
+    rLRstate::Float64
+    info::Dict{String,Any}
+end
+
+lambda_horizon(T::ITPTrajectory) = T.λLR + (T.geodesic.lambdaH - T.λKG)
+lambda_past(T::ITPTrajectory) = T.λpast
+constants(T::ITPTrajectory) = (E=T.E, Lz=T.L, Q=T.Q)
+landmarks(T::ITPTrajectory) = (reference=T.info["lambda_ref"], apocentres=T.info["apocentres"], taper_start=T.λtaper,
+                               light_ring=T.info["lambda_LR"], horizon=lambda_horizon(T))
+
+function lambda_at_radius(T::ITPTrajectory, r)
+    r <= T.rLRstate && return T.λLR + (lambda_at_radius(T.geodesic, r) - T.λKG)
+    lo, hi = T.λlast, T.λLR                  # final infall of the forward leg: r decreases monotonically
+    for _ in 1:200
+        mid = (lo + hi) / 2; T.forward(mid)[1] > r ? (lo = mid) : (hi = mid)
+        hi - lo < 1e-14 * max(1.0, abs(mid)) && break
+    end
+    (lo + hi) / 2
+end
+
+"Polar angle and its Mino velocity on a forced leg; d sqrt(z_-)/dlambda follows from (E', Lz', Q')."
+function polar_state(a, χ, E, L, Q, dE, dL, dQ)
+    A, bzp, bzm = polar_amplitude(a, E, L, Q); sχ = sin(χ)
+    χd = sqrt(max(bzp - bzm * sχ^2, 0.0)); th = acos(A * sχ)
+    A == 0 && return (th, 0.0)
+    β = a^2 * (1 - E^2); b = L^2 + Q + β; s = sqrt(max(b^2 - 4β * Q, 0.0)); zm = A^2
+    dzm = (2a^2 * E * zm * (1 - zm) * dE - 2L * zm * dL + (1 - zm) * dQ) / s     # implicit derivative of beta z^2 - b z + Q = 0
+    (th, -(dzm / (2A) * sχ + A * cos(χ) * χd) / sin(th))
+end
+
+function _state(T::ITPTrajectory, y, λ)
+    a = T.a; r, ur, χ, t, φ, E, L, Q = y
+    du = zeros(8); rhs!(du, y, T.model, λ)
+    th, uth = polar_state(a, χ, E, L, Q, du[6], du[7], du[8])
+    rp, rm = horizons(a); Δ = r^2 - 2r + a^2; P = E * (r^2 + a^2) - a * L; sn = sin(th)
+    rs = rstar_of_r(a, r); v = t + rs + T.dv; psi = φ + horizon_azimuth(a, r) + T.dpsi; N = (P + ur) / Δ
+    SourceState(r, r - rp, rs, v, psi, v - 2rs, t + T.dt, φ + T.dphi, th, ur, uth, N,
+                complex(uth, sn * (a * E - L / sn^2)), (r^2 + a^2) * N + a * (L - a * E * sn^2))
+end
+
+function source_state(T::ITPTrajectory, λ::Real)
+    if λ > T.λLR
+        # on the geodesic, measured from the horizon end so that nodes at lambda_H - e^s never round past it
+        gap = lambda_horizon(T) - λ
+        return source_state(T.geodesic, T.geodesic.lambdaH - max(gap, 4eps(T.geodesic.lambdaH)))
+    end
+    sol = (λ >= T.λsplit || T.backward === nothing) ? T.forward : T.backward
+    _state(T, sol(λ), λ)
+end
+
+"Hand-over at r_LR: the plunge geodesic through the final state yL and the offsets of t, phi, v, psi."
+function handover(a, yL, equatorial)
+    E, L, Q = yL[6], yL[7], (equatorial ? 0.0 : yL[8])
+    th, uth = polar_state(a, yL[3], E, L, Q, 0.0, 0.0, 0.0)
+    o = plunge_geodesic(a, E, L, Q, yL[1], th, uth)
+    s = source_state(o.traj, o.lambda)
+    (g=o.traj, λKG=o.lambda, E=E, L=L, Q=Q, polar_error=o.polar_error,
+     dt=s.t - yL[4], dphi=s.phi - yL[5], dv=s.v - (yL[4] + rstar_of_r(a, yL[1])), dpsi=s.psi - (yL[5] + horizon_azimuth(a, yL[1])))
+end
+
+"""
+    itp_trajectory(a, e, x, mu, U_a, chi_a; flux, n_back=3, window=nothing)
+
+ITP trajectory of the six parameters (Sec. II D). `flux` is the `FluxTable` of the separatrix point (a, e, x), which also
+fixes the separatrix constants. `window` is the anchor window (`read_window(file)` or a NamedTuple (Dm, dE_minus,
+dE_plus)); `nothing` bisects it (`anchor_window`). The backward leg runs through `n_back` earlier apocentres.
+"""
+function itp_trajectory(a, e, x, mu, U_a, chi_a; flux::FluxTable, n_back::Integer=3, window=nothing)
+    so = flux.separatrix
+    @assert flux.a == a && Float64(so["e_s"]) == e && Float64(so["x_s"]) == x "the flux table is for a different separatrix point"
+    Es, Ls, Qs, ps = Float64(so["E_s"]), Float64(so["L_s"]), Float64(so["Q_s"]), Float64(so["p_s"])
+    _, ru = separatrix_energy(a, Ls, Qs, ps / (1 + e), Es)
+    rLR = photon_ring_radius(a, Ls, Qs)
+    M = ITPModel(a, Float64(mu), flux, flux.equatorial, ru, rLR, (rLR + ru) / 2, horizons(a)[1], Es, Ls, Qs)
+    w = window === nothing ? anchor_window(M, chi_a) : window
+    dEa = anchor_offset(w, U_a)
+    y0 = anchor_state(M, dEa, chi_a)
+    F = forward_leg(M, y0)
+    B = backward_leg(M, y0, n_back)
+    H = handover(a, F.yLR, flux.equatorial)
+    λlast = isempty(F.pericentres) ? 0.0 : F.pericentres[end]
+    shell(y) = abs(y[2]^2 - Rpot(a, y[6], y[7], y[8], y[1]))
+    info = Dict{String,Any}("kind" => "eccentric", "a" => a, "e" => e, "x" => x, "mu" => mu, "U_a" => U_a, "chi_a" => chi_a,
+        "n_back" => n_back, "E_s" => Es, "L_s" => Ls, "Q_s" => Qs, "p_s" => ps, "r_u" => ru, "r_LR_taper" => rLR,
+        "Dm" => w.Dm, "dE_minus" => w.dE_minus, "dE_plus" => w.dE_plus, "dE_a" => dEa, "r_a" => y0[1], "E_a" => y0[6],
+        "lambda_ref" => 0.0, "apocentres" => vcat(reverse([l for (l, _) in B.apocentres]), 0.0), "pericentres" => reverse(B.pericentres),
+        "forward_pericentres" => F.pericentres, "t_LR_raw" => F.yLR[4], "phi_LR_raw" => F.yLR[5], "chi_LR_raw" => F.yLR[3],
+        "E_LR" => H.E, "L_LR" => H.L, "Q_LR" => H.Q, "mass_shell_LR" => shell(F.yLR), "mass_shell_first_apo" => shell(B.apocentres[end][2]),
+        "polar_match_error" => H.polar_error, "KG_case_id" => string(H.g.case_id))
+    T = ITPTrajectory(a, M, F.sol, B.sol, 0.0, F.λLR, F.λtaper, B.sol.t[end], λlast, H.g, H.λKG,
+                      H.dt, H.dphi, H.dv, H.dpsi, H.E, H.L, H.Q, F.yLR[1], info)
+    info["r_LR"] = photon_ring_radius(a, H.L, H.Q)
+    info["lambda_LR"] = lambda_at_radius(T, info["r_LR"])
+    info["crossing"] = crossing(T)
+    T
+end

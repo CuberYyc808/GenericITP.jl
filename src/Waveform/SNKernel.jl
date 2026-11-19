@@ -1,0 +1,239 @@
+# Single-frequency source integral (SN-IBP form, theta dependent), Gauss-Legendre sum over the Mino-time nodes.
+#   I(omega) = -mu sum_i w_i [N^2 What_nn + N Mbar What_nmbar + Mbar^2 What_mbarmbar](r_i, theta_i) e^{i(omega v_i - m psi_i)}
+#   Z = 2 i omega I / B_SN_inc,   H = -2 S(theta_obs) Z / omega^2,   r h(u) = int domega H e^{-i omega u}   (V5 conventions)
+# What = scrA W / phase with scrA = -1; at theta = pi/2 every term reduces to the V5 equatorial kernel. Y, Y', X come from GSN
+# Y_radial (IN), read from piecewise Chebyshev tables in r* that cover every node (bulk and horizon): intervals of length Lint,
+# only those holding nodes are built, the number of points per interval is adaptive (coefficient tail test). S, S' come from
+# one SWSH pass on Chebyshev points in theta, S'' from the angular equation. Everything is Float64 / ComplexF64.
+
+Base.@kwdef struct ConvolutionConfig
+    theta_obs::Float64 = 1.1
+    mu::Float64 = 1.0
+    Lint::Float64 = 8.0                    # r* length of a radial table interval
+    ytab_tol::Float64 = 1e-12              # Chebyshev tail of a radial interval relative to the interval maximum
+    ytab_ppw::Float64 = 0.5                # first try of a radial interval: 20 (+ ytab_ppw |omega| Lint outside the horizon zone) points
+    ntheta::Int = 24                       # first try of the theta table; grown until the tail is below stab_tol
+    stab_tol::Float64 = 1e-14
+    y_rel_noise::Float64 = 1e-12           # relative scatter of GSN Y_solution values (tests t16, t17 of plunge_ext)
+    yopts::NamedTuple = NamedTuple()       # extra GSN Y_radial keywords; do not set the order N (N >= 160 broke old versions)
+    fallback_yopts::Union{Nothing,NamedTuple} = nothing   # retry a failed frequency with these Y_radial keywords, e.g. (method="Riccati", tol=1e-13); nothing = ISEM only
+end
+
+struct ModeAmplitude
+    omega::Float64
+    I::ComplexF64; Z::ComplexF64; H::ComplexF64
+    Bsn::ComplexF64; Sobs::ComplexF64
+    noise::Float64          # round-off / radial-solution noise estimate on H
+    absum::Float64          # sum |terms| scaled like H
+    Hc::Vector{ComplexF64}  # H of the source segments (SourceSegments); [H] without segments
+    noisec::Vector{Float64} # their noise estimates
+end
+
+const C3 = NTuple{3,ComplexF64}
+_c(x) = ComplexF64(x)
+
+# cos(pi k (j + 1/2) / n) for the first-kind Chebyshev transform, cached per n (read-mostly, thread-safe)
+const _DCT_CACHE = Dict{Int,Matrix{Float64}}()
+const _DCT_LOCK = ReentrantLock()
+_dct(n) = lock(_DCT_LOCK) do
+    get!(_DCT_CACHE, n) do
+        [(k == 0 ? 1.0 : 2.0) / n * cos(pi * k * (j + 0.5) / n) for k in 0:n-1, j in 0:n-1]
+    end
+end
+
+"Chebyshev coefficients of three sampled functions at once (values on cheb_points(n, ...)), written to c[o+1:o+n]."
+function _cheb3_coeffs!(c::Vector{C3}, o::Int, f::AbstractVector{C3})
+    n = length(f); D = _dct(n)
+    @inbounds for k in 1:n
+        s1 = s2 = s3 = zero(ComplexF64)
+        for j in 1:n; d = D[k, j]; s1 += d * f[j][1]; s2 += d * f[j][2]; s3 += d * f[j][3]; end
+        c[o+k] = (s1, s2, s3)
+    end
+    c
+end
+
+"Clenshaw sum of three Chebyshev series c[o+1:o+n] at t in [-1, 1]."
+@inline function _cheb3_eval(c::Vector{C3}, o::Int, n::Int, t::Float64)
+    a1 = a2 = a3 = b1 = b2 = b3 = zero(ComplexF64); t2 = 2t
+    @inbounds for k in o+n:-1:o+2
+        ck = c[k]
+        a1, b1 = muladd(t2, a1, ck[1] - b1), a1
+        a2, b2 = muladd(t2, a2, ck[2] - b2), a2
+        a3, b3 = muladd(t2, a3, ck[3] - b3), a3
+    end
+    @inbounds c0 = c[o+1]
+    (muladd(t, a1, c0[1] - b1), muladd(t, a2, c0[2] - b2), muladd(t, a3, c0[3] - b3))
+end
+
+_tail3(c::Vector{C3}, o, n) = maximum(k -> maximum(abs, c[o+k]), n-2:n)
+_max3(f) = (maximum(x -> abs(x[1]), f), maximum(x -> abs(x[2]), f), maximum(x -> abs(x[3]), f))
+_tailrel(c, o, n, M) = maximum(maximum(abs(c[o+k][q]) / max(M[q], floatmin()) for k in n-2:n) for q in 1:3)
+
+# Y_solution returns (Y, dY/dr, X, err) (G-012); the field is an abstract Function, so assert the result type
+@inline function _yvals(yr, r)
+    v = yr.Y_solution(r)::Tuple{ComplexF64,ComplexF64,ComplexF64,Float64}
+    (v[1], v[2], v[3])
+end
+
+# The radial table holds e^{i Phi} (Y, Y', X e^{-i(omega r* - m phiH)} / (2 sqrt(r^2 + a^2))) with Phi = 2(omega r* - m phiH): near the
+# horizon all three oscillate like e^{-i Phi} (phase velocity 2k, k = omega - m Omega_H), far out like e^{-2 i omega r*}, so the
+# tabulated functions are slowly varying except for the admixture of the other wave near the potential peak.
+_bigphi(omega, m, xs, phiH) = 2 * (omega * xs - m * phiH)
+@inline function _ytriple(yr, a, rp, rm, m, omega, xs)
+    r = GSN.r_from_rstar(a, xs); Y, Yp, X = _yvals(yr, r)
+    pH = a / (rp - rm) * log((r - rp) / (r - rm)); E = cis(_bigphi(omega, m, xs, pH))
+    (Y * E, Yp * E, X * cis(omega * xs - m * pH) / (2 * sqrt(r^2 + a^2)))
+end
+
+"Piecewise Chebyshev table of the radial triple in r*: interval q is [lo + (q-1)L, lo + qL], n[q] = 0 when it holds no node."
+struct _YTab
+    lo::Float64; L::Float64
+    off::Vector{Int}; n::Vector{Int}
+    c::Vector{C3}
+    nevals::Int
+end
+
+function _y_table(yr, a, nd::SourceNodes, omega, m, cfg::ConvolutionConfig)
+    lo, hi = extrema(nd.rstar); L = cfg.Lint
+    nint = max(1, ceil(Int, (hi - lo) / L))
+    used = falses(nint)
+    for x in nd.rstar; used[clamp(floor(Int, (x - lo) / L) + 1, 1, nint)] = true; end
+    rp, rm = horizons(a)
+    off = zeros(Int, nint); ns = zeros(Int, nint); c = C3[]; nev = 0
+    for q in 1:nint
+        used[q] || continue
+        a0 = lo + (q - 1) * L; b0 = a0 + L
+        # Y(r) is evaluated at r = r(r*) rounded to Float64, so near the horizon the samples carry a relative scatter ~1e-16 / (r - r+)
+        tol = max(cfg.ytab_tol, 1e-16 / max(GSN.r_from_rstar(a, a0) - rp, floatmin()))
+        farout = GSN.r_from_rstar(a, b0) - rp > 0.01          # beyond the horizon zone the two waves mix
+        n = ceil(Int, 20 + (farout ? cfg.ytab_ppw * abs(omega) * L : 0.0)); tprev = Inf
+        while true
+            f = [_ytriple(yr, a, rp, rm, m, omega, x) for x in cheb_points(n, a0, b0)]; nev += n
+            o = length(c); resize!(c, o + n); _cheb3_coeffs!(c, o, f); tl = _tailrel(c, o, n, _max3(f))
+            # converged, or the tail has reached the scatter of the Y values (more points no longer help)
+            if tl <= tol || tl > 0.3tprev || n >= 400
+                off[q] = o; ns[q] = n; break
+            end
+            resize!(c, o); n = ceil(Int, 1.5n); tprev = tl
+        end
+    end
+    _YTab(lo, L, off, ns, c, nev)
+end
+
+@inline function _y_eval(tb::_YTab, x::Float64)
+    nint = length(tb.n); u = (x - tb.lo) / tb.L; q = clamp(floor(Int, u) + 1, 1, nint)
+    t = 2 * (u - (q - 1)) - 1
+    @inbounds _cheb3_eval(tb.c, tb.off[q], tb.n[q], t)
+end
+
+"Chebyshev table in theta of (S, S', S''); S'' from the angular equation."
+struct _STab
+    a0::Float64; b0::Float64; n::Int
+    c::Vector{C3}
+end
+
+# (1/sin)(sin S')' + (c^2 cos^2 - 2 c s cos - (m + s cos)^2 / sin^2 + s + A) S = 0, A fitted to SWSH's own S'' at one angle
+_ang_pot(s, m, c, A, th) = (cs = cos(th); sn = sin(th); c^2 * cs^2 - 2c * s * cs - (m + s * cs)^2 / sn^2 + s + A)
+
+function _swsh_table(sw, s, m, c, th_lo, th_hi, cfg::ConvolutionConfig)
+    if th_hi - th_lo < 1e-14
+        t = (th_lo + th_hi) / 2
+        return _STab(t - 0.5, t + 0.5, 1, [(_c(sw(t, 0.0)), _c(sw(t, 0.0; theta_derivative=1)), _c(sw(t, 0.0; theta_derivative=2)))])
+    end
+    # separation constant of this SWSH normalisation, from one direct S'' (well inside the range, away from zeros of S)
+    tf = th_lo + 0.37 * (th_hi - th_lo); S0f, S1f = SWSH.value_and_theta_derivative(sw, tf); S2f = _c(sw(tf, 0.0; theta_derivative=2))
+    A = real(-(S2f + cot(tf) * S1f) / S0f - _ang_pot(s, m, c, 0.0, tf))
+    n = cfg.ntheta
+    while true
+        xs = cheb_points(n, th_lo, th_hi); S0, S1 = SWSH.value_and_theta_derivative(sw, xs)
+        f = [(_c(S0[j]), _c(S1[j]), _c(-cot(xs[j]) * S1[j] - _ang_pot(s, m, c, A, xs[j]) * S0[j])) for j in 1:n]
+        cc = Vector{C3}(undef, n); _cheb3_coeffs!(cc, 0, f)
+        (_tailrel(cc, 0, n, _max3(f)) <= cfg.stab_tol || n >= 96) && return _STab(th_lo, th_hi, n, cc)
+        n = ceil(Int, 1.5n)
+    end
+end
+@inline _swsh_eval(tb::_STab, th) = tb.n == 1 ? @inbounds(tb.c[1]) : _cheb3_eval(tb.c, 0, tb.n, (2th - tb.a0 - tb.b0) / (tb.b0 - tb.a0))
+
+# everything a frequency needs before the node loop
+struct ModeSetup{YR}
+    s::Int; l::Int; m::Int; omega::Float64; a::Float64; c::Float64
+    yr::YR
+    Bsn::ComplexF64; Sobs::ComplexF64
+    stab::_STab
+    ytab::_YTab
+end
+
+function mode_setup(nd::SourceNodes, s::Int, l::Int, m::Int, omega::Float64; cfg::ConvolutionConfig=ConvolutionConfig())
+    a = nd.a
+    yr = GSN.Y_radial(s, l, m, a, omega, GSN.IN; cfg.yopts...); lam = yr.mode.lambda
+    Bsn = _c(yr.incidence_amplitude / GSN.ConversionFactors.Binc(s, m, a, omega, lam))
+    c = a * omega; sw = SWSH.spin_weighted_spheroidal_harmonic(s, l, m, c); Sobs = _c(sw(cfg.theta_obs, 0.0))
+    th_lo, th_hi = extrema(nd.theta); stab = _swsh_table(sw, s, m, c, th_lo, th_hi, cfg)
+    ytab = _y_table(yr, a, nd, omega, m, cfg)
+    ModeSetup(s, l, m, omega, a, c, yr, Bsn, Sobs, stab, ytab)
+end
+
+"Kernel N^2 What_nn + N Mbar What_nmbar + Mbar^2 What_mbarmbar at node i (no weight, no e^{i(omega v - m psi)})."
+@inline kernel_value(ms::ModeSetup, nd::SourceNodes, i::Int) =
+    @inbounds _kernel_reduced(ms, nd, i) * cis(-_bigphi(ms.omega, ms.m, nd.rstar[i], nd.phiH[i]))
+
+# the kernel times e^{i Phi}
+@inline function _kernel_reduced(ms::ModeSetup, nd::SourceNodes, i::Int)
+    a = ms.a; c = ms.c; m = ms.m; omega = ms.omega
+    @inbounds begin
+        r = nd.r[i]; xr = nd.rstar[i]
+        Y, Yp, Xt = _y_eval(ms.ytab, xr)
+        sn = nd.sn[i]; cs = nd.cs[i]; isn = 1 / sn; ct = cs * isn
+        S0, S1, S2 = _swsh_eval(ms.stab, nd.theta[i])
+        ρ = nd.rho[i]; ρb = nd.rhob[i]; iρ = 1 / ρ
+        L1 = -m * isn + c * sn + ct; L2 = L1 + ct; L2p = (m * cs - 2) * isn^2 + c * cs
+        L2S = S1 + L2 * S0; L1L2S = S2 + (L1 + L2) * S1 + (L2p + L1 * L2) * S0
+        ias = im * a * sn
+        L1pL2pS = L1L2S * iρ + ias * ((3L1 - L2) * S0 + 2S1) + 3im * a * cs * S0
+        Wnn = -ρb * L1pL2pS * r^2 * Y / 2
+        tB = 2Y + r * Yp
+        Wnm = r * ρb * iρ * ((L2S + ias * (ρ - ρb) * S0) * tB + L2S * (ρ + ρb) * r * Y)
+        Wmm = -S0 * ρb * iρ * (Xt + (Y + 2r * Yp) + ρ * r * tB)
+        N = nd.N[i]; Mb = nd.Mb[i]
+        return (Wnn * N + Wnm * Mb) * N + Wmm * Mb^2
+    end
+end
+
+"""
+    mode_amplitude(nd, s, l, m, omega; cfg=ConvolutionConfig(), seg=nothing)
+
+Source integral, Z and H of mode (s, l, m) at real frequency omega for the source nodes `nd`. With `seg` (SourceSegments)
+the H of every segment is returned as well (`Hc`, same radial solve and node pass; H itself is the unsplit sum).
+"""
+function mode_amplitude(nd::SourceNodes, s::Int, l::Int, m::Int, omega::Float64; cfg::ConvolutionConfig=ConvolutionConfig(),
+        seg::Union{Nothing,SourceSegments}=nothing)
+    ms = mode_setup(nd, s, l, m, omega; cfg=cfg)
+    sr = 0.0; si = 0.0; cr = 0.0; ci = 0.0; absum = 0.0        # Kahan sums of the real and imaginary parts
+    K = seg === nothing ? 0 : ncomponents(seg)
+    kr = zeros(K); ki = zeros(K); kcr = zeros(K); kci = zeros(K); kab = zeros(K)
+    @inbounds for i in eachindex(nd.r)
+        term = nd.weight[i] * _kernel_reduced(ms, nd, i) * cis(omega * nd.v[i] - m * nd.psi[i] - _bigphi(omega, m, nd.rstar[i], nd.phiH[i]))
+        absum += abs(term)
+        y = real(term) - cr; t = sr + y; cr = (t - sr) - y; sr = t
+        y = imag(term) - ci; t = si + y; ci = (t - si) - y; si = t
+        K > 1 || continue
+        for j in seg.off[i]+1:seg.off[i+1]
+            k = seg.comp[j]; tk = seg.fac[j] * term; kab[k] += abs(tk)
+            y = real(tk) - kcr[k]; t = kr[k] + y; kcr[k] = (t - kr[k]) - y; kr[k] = t
+            y = imag(tk) - kci[k]; t = ki[k] + y; kci[k] = (t - ki[k]) - y; ki[k] = t
+        end
+    end
+    A = finish_amplitude(ms, complex(sr, si), absum, length(nd.r), cfg)
+    K > 1 || return A
+    lin = 4im * cfg.mu * ms.Sobs / (ms.Bsn * omega); pref = abs(lin)       # H = lin x sum (finish_amplitude)
+    Hk = [lin * complex(kr[k], ki[k]) for k in 1:K]
+    nk = [pref * kab[k] * max(eps(Float64) * sqrt(length(nd.r)), cfg.y_rel_noise) for k in 1:K]
+    ModeAmplitude(A.omega, A.I, A.Z, A.H, A.Bsn, A.Sobs, A.noise, A.absum, Hk, nk)
+end
+
+function finish_amplitude(ms::ModeSetup, sum::ComplexF64, absum::Float64, nnodes::Int, cfg::ConvolutionConfig)
+    omega = ms.omega
+    I = -cfg.mu * sum; Z = 2im * omega * I / ms.Bsn; H = -2 * ms.Sobs * Z / omega^2
+    pref = abs(H / sum); noise = pref * absum * max(eps(Float64) * sqrt(nnodes), cfg.y_rel_noise)
+    ModeAmplitude(omega, I, Z, H, ms.Bsn, ms.Sobs, noise, pref * absum, [H], [noise])
+end

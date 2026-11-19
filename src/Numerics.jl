@@ -1,0 +1,93 @@
+# Numerical building blocks shared by every layer. Float64 / ComplexF64 throughout.
+
+const _GL_CACHE = Dict{Int,Tuple{Vector{Float64},Vector{Float64}}}()
+const _GL_LOCK = ReentrantLock()
+
+"""
+    gausslegendre(n) -> (x, w)
+
+Gauss-Legendre nodes and weights on [-1, 1] (Golub-Welsch start, Newton polish). Cached and thread-safe.
+"""
+function gausslegendre(n::Integer)
+    lock(_GL_LOCK) do
+        get!(_GL_CACHE, Int(n)) do
+            x = eigvals(SymTridiagonal(zeros(n), [k / sqrt(4k^2 - 1) for k in 1:n-1]))
+            w = similar(x)
+            leg(t) = (p0 = 1.0; p1 = t; for k in 2:n; p0, p1 = p1, ((2k - 1) * t * p1 - (k - 1) * p0) / k; end; (p1, n * (t * p1 - p0) / (t^2 - 1)))
+            for i in 1:n
+                for _ in 1:3; p, dp = leg(x[i]); x[i] -= p / dp; end
+                p, dp = leg(x[i]); w[i] = 2 / ((1 - x[i]^2) * dp^2)
+            end
+            (x, w)
+        end
+    end
+end
+
+# Chebyshev interpolation on first-kind nodes (used for the radial and angular tables)
+cheb_points(n, a0, b0) = [(a0 + b0) / 2 + (b0 - a0) / 2 * cos(pi * (j + 0.5) / n) for j in 0:n-1]
+
+function cheb_coeffs(f::AbstractVector{T}) where {T}
+    n = length(f); c = zeros(T, n)
+    for k in 0:n-1
+        s = zero(T)
+        for j in 0:n-1; s += f[j+1] * cos(pi * k * (j + 0.5) / n); end
+        c[k+1] = (k == 0 ? 1 : 2) * s / n
+    end
+    c
+end
+
+@inline function cheb_eval(c::AbstractVector{T}, a0, b0, x) where {T}
+    t = (2x - a0 - b0) / (b0 - a0); b1 = zero(T); b2 = zero(T)
+    @inbounds for k in length(c):-1:2; b1, b2 = 2t * b1 - b2 + c[k], b1; end
+    @inbounds t * b1 - b2 + c[1]
+end
+
+# barycentric interpolation on Chebyshev-Lobatto points t_j = cos(pi j / n), j = 0..n (weights (-1)^j, halved at the ends)
+function bary(t::AbstractVector{Float64}, f::AbstractVector{ComplexF64}, x::Float64)
+    num = zero(ComplexF64); den = 0.0; n = length(t)
+    @inbounds for j in 1:n
+        d = x - t[j]; d == 0 && return f[j]
+        wj = (isodd(j) ? 1.0 : -1.0) * ((j == 1 || j == n) ? 0.5 : 1.0)
+        num += wj * f[j] / d; den += wj / d
+    end
+    num / den
+end
+
+lobatto(n) = [cos(pi * j / n) for j in 0:n]
+
+"Planck taper: 1 for x <= a, 0 for x >= b, C-infinity in between."
+planck(x, a, b) = x <= a ? 1.0 : x >= b ? 0.0 : 1 / (1 + exp((b - a) / (b - x) - (b - a) / (x - a)))
+
+"Kahan-compensated accumulator."
+mutable struct KahanSum{T}
+    s::T
+    c::T
+end
+KahanSum{T}() where {T} = KahanSum{T}(zero(T), zero(T))
+@inline function add!(k::KahanSum, x)
+    y = x - k.c; t = k.s + y; k.c = (t - k.s) - y; k.s = t; k
+end
+
+"Smallest root of f on (lo, hi) after a scan on n points (f may be non-monotone with several roots)."
+function first_root_scan(f, lo, hi; n=200, tol=1e-15)
+    xs = range(lo, hi; length=n + 1); fprev = f(xs[1])
+    for k in 2:length(xs)
+        fk = f(xs[k])
+        if fprev == 0
+            return xs[k-1]
+        elseif sign(fk) != sign(fprev)
+            a, b, fa = xs[k-1], xs[k], fprev
+            for _ in 1:200
+                mid = (a + b) / 2; fm = f(mid)
+                (fm > 0) == (fa > 0) ? (a = mid; fa = fm) : (b = mid)
+                b - a < tol * max(abs(b), 1e-300) && break
+            end
+            return (a + b) / 2
+        end
+        fprev = fk
+    end
+    nothing
+end
+
+"Copy of a keyword-constructed config struct with some fields replaced."
+with(x::T; kw...) where {T} = T(; merge(NamedTuple{fieldnames(T)}(ntuple(i -> getfield(x, i), fieldcount(T))), values(kw))...)

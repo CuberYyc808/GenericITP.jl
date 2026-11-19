@@ -1,0 +1,143 @@
+# e = 0: transition from the ISSO (ISCO for x = +-1). There is no radial phase and no anchor window; the trajectory is
+# fixed by the quasi-circular adiabatic branch it starts on (Ori-Thorne, Apte-Hughes).
+#
+#   E' = mu kE sigma(r),  Q' = mu kQ sigma(r),  Lz' = -(R_E E' + R_Q Q')/R_L (mass shell),  u_r' = R_r/2,
+# kappa = (kE, kL, kQ) the GSN fluxes at the ISSO in Mino time (kQ from circularity), sigma the turn-off between
+# r_f = (r_I + r_LR)/2 and r_LR. Start at Ori-Thorne time L0 on the adiabatic branch, put on the mass shell; the
+# reference point is the last downward crossing of r_I, where the polar phase is chi_a.
+
+struct ISSOData
+    a::Float64; x::Float64; rI::Float64; E::Float64; L::Float64; Q::Float64; Gamma::Float64
+    Edot::Float64; Ldot::Float64; Qdot::Float64
+    kE::Float64; kL::Float64; kQ::Float64; A::Float64; B::Float64
+    flux_modes::Int; flux_seconds::Float64
+end
+
+"ISSO constants and GSN fluxes (minutes of GSN time; see `isso_data_cached`)."
+function isso_data(a, x; flux_tol=1e-8, lmax=30)
+    rI = KG.kerr_geo_isso(a, x); c = KG.kerr_geo_constants_of_motion(a, rI, 0.0, x); E, L, Q = c["E"], c["Lz"], c["Q"]
+    t0 = time(); F = GSN.Teukolsky_pointparticle_flux(a, rI, 0.0, x; tol=flux_tol, lmax=lmax); tf = time() - t0
+    Ed = F.infinity_energy_flux + F.horizon_energy_flux; Ld = F.infinity_angular_momentum_flux + F.horizon_angular_momentum_flux
+    Qd = F.infinity_carter_constant_flux + F.horizon_carter_constant_flux
+    Γ = KG.kerr_geo_frequencies(a, rI, 0.0, x; Time="Mino")["ϒt"]
+    RE, RL, RQ = RC(a, E, L, Q, rI)
+    kE = -Γ * Ed; kL = -Γ * Ld; kQ = -(RE * kE + RL * kL) / RQ
+    g = RrC(a, E, L, Q, rI)
+    A = -(24(E^2 - 1) * rI + 12) / 4; B = -(g[1] * kE + g[2] * kL + g[3] * kQ) / 2
+    ISSOData(a, x, rI, E, L, Q, Γ, Ed, Ld, Qd, kE, kL, kQ, A, B, Int(F.total_modes), tf)
+end
+
+default_cache_dir() = get(ENV, "GENERICITP_CACHE", get(ENV, "GENERICPLUNGE_CACHE",
+    joinpath(first(DEPOT_PATH), "scratchspaces", "e95f11ac-c991-4818-89b7-1e4f705f48c4", "isso")))
+
+"`isso_data` cached as TOML in `cache_dir` (the file names of GenericPlunge.jl, so existing caches are reused)."
+function isso_data_cached(a, x; cache_dir=default_cache_dir(), flux_tol=1e-8, lmax=30)
+    f = joinpath(cache_dir, @sprintf("isso_a%.6f_x%+.6f_tol%.0e_l%d.toml", a, x, flux_tol, lmax))
+    if isfile(f)
+        d = TOML.parsefile(f)
+        return ISSOData((d[string(k)] for k in fieldnames(ISSOData))...)
+    end
+    I = isso_data(a, x; flux_tol=flux_tol, lmax=lmax)
+    mkpath(cache_dir)
+    open(io -> TOML.print(io, Dict(string(k) => getfield(I, k) for k in fieldnames(ISSOData))), f, "w")
+    I
+end
+
+"Ori-Thorne scales of radius and Mino time."
+ot_scales(I::ISSOData, μ) = (sx=μ^(2 / 5) * I.B^(2 / 5) * I.A^(-3 / 5), sl=μ^(-1 / 5) * (I.A * I.B)^(-1 / 5))
+
+"Adiabatic branch of X'' = -X^2 - L (Apte & Hughes Eq. 3.21) for L << 0."
+function ot_series(L)
+    s = -L
+    (sqrt(s) + 1 / (8s^2) - 49 / (128 * s^4.5) + 1225 / (256 * s^7),
+     -1 / (2sqrt(s)) + 1 / (4s^3) - 9 * 49 / (256 * s^5.5) + 7 * 1225 / (256 * s^8))
+end
+
+struct CircularModel
+    a::Float64; mu::Float64; equatorial::Bool
+    kE::Float64; kL::Float64; kQ::Float64
+    rI::Float64; rLR::Float64; rf::Float64; rH::Float64
+end
+
+function constant_rates(M::CircularModel, r, E, L, Q)
+    σ = smoothstep((r - M.rLR) / (M.rf - M.rLR))
+    σ == 0.0 && return (0.0, 0.0, 0.0)
+    dE = M.mu * M.kE * σ; dQ = M.equatorial ? 0.0 : M.mu * M.kQ * σ
+    RE, RL, RQ = RC(M.a, E, L, Q, r)
+    (dE, -(RE * dE + RQ * dQ) / RL, dQ)
+end
+
+function rhs!(du, y, M::CircularModel, λ)
+    a = M.a; r, ur, χ, E, L, Q = y[1], y[2], y[3], y[6], y[7], y[8]
+    A, bzp, bzm = polar_amplitude(a, E, L, Q); sχ = sin(χ)
+    Tt, Tp = dt_dphi(a, E, L, Q, r, 1 - (A * sχ)^2)
+    dE, dL, dQ = constant_rates(M, r, E, L, Q)
+    du[1] = ur; du[2] = Rr(a, E, L, Q, r) / 2; du[3] = sqrt(max(bzp - bzm * sχ^2, 0.0)); du[4] = Tt; du[5] = Tp
+    du[6] = dE; du[7] = dL; du[8] = dQ
+    nothing
+end
+
+"Start on the adiabatic branch at Ori-Thorne time L0, on the mass shell: R = u_r^2 and R_r = 0 at fixed (E0, Q0)."
+function circular_start(I::ISSOData, M::CircularModel; L0=-60.0)
+    a = M.a; μ = M.mu; sc = ot_scales(I, μ); λ0 = sc.sl * L0; X0, _ = ot_series(L0)
+    E0 = I.E + μ * I.kE * λ0; L = I.L + μ * I.kL * λ0; Q0 = M.equatorial ? 0.0 : I.Q + μ * I.kQ * λ0
+    r0 = I.rI + sc.sx * X0
+    for _ in 1:100                                  # circular radius of the Ori-Thorne constants
+        dr = Rr(a, E0, L, Q0, r0) / Rrr(a, E0, L, Q0, r0); r0 -= dr; abs(dr) < 1e-15 * r0 && break
+    end
+    ur = 0.0
+    for _ in 1:20                                   # (r, Lz) from R = u_r^2, R_r = 0; u_r the adiabatic drift velocity
+        g = RrC(a, E0, L, Q0, r0); dE, dL, dQ = constant_rates(M, r0, E0, L, Q0)
+        urn = -(g[1] * dE + g[2] * dL + g[3] * dQ) / Rrr(a, E0, L, Q0, r0)
+        for _ in 1:60
+            F1 = Rpot(a, E0, L, Q0, r0) - urn^2; F2 = Rr(a, E0, L, Q0, r0)
+            J11 = F2; J12 = RC(a, E0, L, Q0, r0)[2]; J21 = Rrr(a, E0, L, Q0, r0); J22 = RrC(a, E0, L, Q0, r0)[2]
+            det = J11 * J22 - J12 * J21
+            d1 = (-F1 * J22 + J12 * F2) / det; d2 = (-J11 * F2 + J21 * F1) / det
+            r0 += d1; L += d2
+            (abs(d1) < 1e-15 * r0 && abs(d2) < 1e-16 * abs(L)) && break
+        end
+        done = abs(urn - ur) < 1e-18; ur = urn; done && break
+    end
+    (λ0=λ0, y0=[r0, ur, 0.0, 0.0, 0.0, E0, L, Q0])
+end
+
+function circular_run(M::CircularModel, λ0, y0)
+    crossings = Float64[]; λtaper = Ref(NaN)
+    callbacks = DE.CallbackSet(_cb((u, t, i) -> u[1] - M.rLR, nothing, DE.terminate!),
+                               _cb((u, t, i) -> u[1] - M.rI, nothing, i -> push!(crossings, i.t)),
+                               _cb((u, t, i) -> u[1] - M.rf, nothing, i -> (λtaper[] = i.t)))
+    sol = DE.solve(DE.ODEProblem(rhs!, copy(y0), (λ0, λ0 + 100abs(λ0)), M), DE.Vern9(); SOLVER..., callback=callbacks, dense=true)
+    (sol=sol, crossings=crossings, λtaper=λtaper[])
+end
+
+"""
+    isso_trajectory(a, x, mu, chi_a; isso=isso_data_cached(a, x), L0=-60)
+
+e = 0 transition from the ISSO of inclination x. The reference point lambda_ref is the last downward crossing of r_I,
+with polar phase chi_a there. The history starts at Ori-Thorne time L0.
+"""
+function isso_trajectory(a, x, mu, chi_a; isso::ISSOData=isso_data_cached(a, x), L0=-60.0)
+    I = isso; eq = abs(x) == 1
+    rLR = photon_ring_radius(a, I.L, I.Q)
+    M = CircularModel(a, Float64(mu), eq, I.kE, I.kL, I.kQ, I.rI, rLR, (I.rI + rLR) / 2, horizons(a)[1])
+    st = circular_start(I, M; L0=L0); y0 = copy(st.y0)
+    R = circular_run(M, st.λ0, y0)
+    for _ in 1:6                                    # r(lambda) and the constants do not depend on chi: shift chi0
+        d = mod(R.sol(R.crossings[end])[3] - chi_a + pi, 2pi) - pi
+        abs(d) < 1e-9 && break
+        y0[3] -= d; R = circular_run(M, st.λ0, y0)
+    end
+    λI = R.crossings[end]; yL = R.sol.u[end]; λL = R.sol.t[end]
+    H = handover(a, yL, eq)
+    info = Dict{String,Any}("kind" => "circular", "a" => a, "e" => 0.0, "x" => x, "mu" => mu, "chi_a" => chi_a, "L0" => L0,
+        "r_ISSO" => I.rI, "kE" => I.kE, "kL" => I.kL, "kQ" => I.kQ, "lambda0" => st.λ0, "lambda_ref" => λI,
+        "apocentres" => Float64[], "turns_before_ref" => (R.sol(λI)[5] - y0[5]) / 2pi,
+        "t_LR_raw" => yL[4], "phi_LR_raw" => yL[5], "E_LR" => H.E, "L_LR" => H.L, "Q_LR" => H.Q,
+        "polar_match_error" => H.polar_error, "KG_case_id" => string(H.g.case_id))
+    T = ITPTrajectory(a, M, R.sol, nothing, st.λ0, λL, R.λtaper, st.λ0, st.λ0, H.g, H.λKG,
+                      H.dt, H.dphi, H.dv, H.dpsi, H.E, H.L, H.Q, yL[1], info)
+    info["r_LR"] = photon_ring_radius(a, H.L, H.Q)
+    info["lambda_LR"] = lambda_at_radius(T, info["r_LR"])
+    T
+end

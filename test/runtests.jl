@@ -1,0 +1,59 @@
+using GenericITP, Test
+import KerrGeodesics as KG
+
+const DATA = joinpath(@__DIR__, "data")
+
+@testset "Kerr potentials against KerrGeodesics" begin
+    a, p, e, x = 0.9, 3.0, 0.5, 0.5
+    c = KG.kerr_geo_constants_of_motion(a, p, e, x); E, L, Q = c["E"], c["Lz"], c["Q"]
+    for r in (p / (1 + e), p, p / (1 - e))
+        @test GenericITP.Rpot(a, E, L, Q, r) ≈ KG.kerr_radial_potential(a, E, L, Q, r) atol = 1e-12
+    end
+    o = GenericITP.osculating_orbit(a, E, L, Q)
+    @test o.p ≈ p rtol = 1e-12
+    @test o.e ≈ e rtol = 1e-12
+end
+
+@testset "ITP trajectory, eccentric (a = 0.9, e = 0.85, x = 1), against the Python reference" begin
+    flux = FluxTable(joinpath(DATA, "tables_ecc.toml"))
+    w = read_window(joinpath(DATA, "reference_ecc_eta1e-05_U0.5.toml"))
+    T = itp_trajectory(0.9, 0.85, 1.0, 1e-5, 0.5, 0.0; flux=flux, window=w)
+    @test T.info["t_LR_raw"] ≈ 263.4548203912807 atol = 2e-3
+    @test T.info["phi_LR_raw"] ≈ 34.76346908053145 atol = 2e-3
+    @test T.info["mass_shell_LR"] < 1e-7
+    @test length(T.info["apocentres"]) == 4                 # three earlier apocentres and the anchor
+    @test isempty(T.info["forward_pericentres"])            # the anchor is the last apocentre
+    s = source_state(T, lambda_horizon(T) - 1e-6)
+    @test s.x < 1e-3                                        # ends on the horizon
+end
+
+@testset "ITP trajectory, generic (x = 0.50184248), U_a = 0.5" begin
+    flux = FluxTable(joinpath(DATA, "tables_gen.toml"))
+    w = read_window(joinpath(DATA, "reference_gen_eta1e-05_U0.5.toml"))
+    T = itp_trajectory(0.9, 0.85, 0.50184248, 1e-5, 0.5, pi / 2; flux=flux, window=w)
+    @test T.info["t_LR_raw"] ≈ 397.13940387835856 atol = 2e-3
+    @test T.info["phi_LR_raw"] ≈ 32.121674883928 atol = 2e-3
+    c = crossing(T)
+    @test c.scenario == (c.dE_anchor < 0 ? :ingoing : :outgoing)
+end
+
+@testset "anchor window bisection reproduces the reference (ecc)" begin
+    flux = FluxTable(joinpath(DATA, "tables_ecc.toml"))
+    T = itp_trajectory(0.9, 0.85, 1.0, 1e-5, 0.5, 0.0; flux=flux)          # bisected window
+    ref = read_window(joinpath(DATA, "reference_ecc_eta1e-05_U0.5.toml"))
+    @test T.info["dE_minus"] ≈ ref.dE_minus atol = 1e-10 * ref.Dm
+    @test T.info["dE_plus"] ≈ ref.dE_plus atol = 1e-10 * ref.Dm
+end
+
+@testset "waveform: a few SN-IBP amplitudes along the eccentric trajectory" begin
+    flux = FluxTable(joinpath(DATA, "tables_ecc.toml"))
+    T = itp_trajectory(0.9, 0.85, 1.0, 1e-5, 0.5, 0.0; flux=flux, window=read_window(joinpath(DATA, "reference_ecc_eta1e-05_U0.5.toml")))
+    λrel, wcfg = default_window(T)
+    W = make_window(T, λrel, T.info["lambda_LR"], wcfg)
+    nd = source_nodes(T, W, SourceConfig())
+    for ω in (0.2, 0.6, -0.5)
+        A = mode_amplitude(nd, -2, 2, 2, ω)
+        @test isfinite(A.H)
+        @test A.noise < 1e-8 * abs(A.H)
+    end
+end

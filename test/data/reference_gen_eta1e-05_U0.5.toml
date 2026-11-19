@@ -1,0 +1,19 @@
+# Python reference run with the 2026-11-15 tables (gen, eta 1e-5, U 0.5, rtol 1e-13). Only eta, chi_a, Dm, m_lo, m_hi are read by
+# _pinned_calibration; [forward] holds the acceptance values. Per-apocentre states: source JSON key "apo".
+# source sha256 12725c6755b4966f8868493ce59c7ae7ebc198f7b468c24f8f1191e485393946
+case = "gen"
+eta = 1e-05
+U = 0.5
+e_s = 0.85
+x_s = 0.50184248
+chi_a = 1.5707963267948966
+Dm = 4.4633798427229365e-06
+m_lo = -2.2331448469615096e-06
+m_hi = 2.295320987348754e-06
+m_lo_over_Dm = -0.500325969478581
+W_over_Dm = 1.0145822210703046
+provenance = "python3 junction.py gen 1e-5 0.5 34 path3 (inspiral-matching thread, /mnt/project-files/20261115_inspiral_matching/code)"
+[forward]
+t_LR = 397.13940387835856
+phi_LR = 32.121674883928
+whirl = 4.154933494882644

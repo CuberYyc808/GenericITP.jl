@@ -102,7 +102,11 @@ function adiabatic_path(tb::FluxTable, dmin, dmax, nd)
     dist(C) = separatrix_distance(tb, osculating_orbit(a, C[1], C[2], C[3]))
     ecc(C) = (o = osculating_orbit(a, C[1], C[2], C[3]); o === nothing ? -1.0 : o.e)
     rhs!(dC, C, p, s) = (F = fluxes(tb, dist(C)); dC[1] = F[1]; dC[2] = F[2]; dC[3] = tb.equatorial ? 0.0 : F[3]; nothing)
-    circular = Float64(so["e_s"]) == 0                # e_s = 0: the path is the circular (spherical) family itself
+    if Float64(so["e_s"]) == 0                       # e_s = 0: the path is the circular (spherical) family at x_s itself
+        d = exp.(range(log(dmin), log(dmax); length=nd))
+        return d, [collect(constants_pex(a, separatrix_p(tb, 0.0) + dk, 0.0, Float64(so["x_s"]))) for dk in d]
+    end
+    circular = false
     reach = DE.ContinuousCallback((C, s, i) -> dist(C) - dmax * (1 + 1e-7), DE.terminate!)
     cb = circular ? DE.CallbackSet(reach) : DE.CallbackSet(reach, DE.ContinuousCallback((C, s, i) -> ecc(C) - 1e-6, nothing, DE.terminate!))
     sol = DE.solve(DE.ODEProblem(rhs!, C0, (0.0, 1e6)), DE.Vern9(); reltol=1e-12, abstol=1e-15, callback=cb)

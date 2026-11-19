@@ -79,11 +79,12 @@ function forward_leg(M::ITPModel, y0; stop_at_pericentre=false, dense=true)
 end
 
 """
-    backward_leg(M, y0, n_apo)
+    backward_leg(M, y0, n_apo; stop_at_pericentre=false)
 
-Integrate from the anchor back into the inspiral through n_apo earlier apocentres (u_r = 0 with R_r < 0).
+Integrate from the anchor back into the inspiral through n_apo earlier apocentres (u_r = 0 with R_r < 0). With
+stop_at_pericentre it stops at the previous pericentre or at the light ring, whichever comes first (window search).
 """
-function backward_leg(M::ITPModel, y0, n_apo; dense=true)
+function backward_leg(M::ITPModel, y0, n_apo; stop_at_pericentre=false, dense=true)
     apocentres = Tuple{Float64,Vector{Float64}}[]; pericentres = Float64[]
     function turn!(i)
         abs(i.t) <= 1e-6 && return nothing              # the anchor itself
@@ -92,10 +93,13 @@ function backward_leg(M::ITPModel, y0, n_apo; dense=true)
             length(apocentres) >= n_apo && DE.terminate!(i)
         else
             push!(pericentres, i.t)
+            stop_at_pericentre && DE.terminate!(i)
         end
         nothing
     end
-    callbacks = DE.CallbackSet(_cb((u, t, i) -> u[2], turn!, turn!))
+    turns = _cb((u, t, i) -> u[2], turn!, turn!)
+    callbacks = stop_at_pericentre ? DE.CallbackSet(turns, _cb((u, t, i) -> u[1] - M.rLR, DE.terminate!, DE.terminate!)) :
+                                     DE.CallbackSet(turns)
     sol = DE.solve(DE.ODEProblem(rhs!, copy(y0), (0.0, -20000.0), M), DE.Vern9(); SOLVER..., callback=callbacks, dense=dense)
     (sol=sol, apocentres=apocentres, pericentres=pericentres)
 end

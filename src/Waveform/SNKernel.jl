@@ -208,8 +208,20 @@ the H of every segment is returned as well (`Hc`, same radial solve and node pas
 function mode_amplitude(nd::SourceNodes, s::Int, l::Int, m::Int, omega::Float64; cfg::ConvolutionConfig=ConvolutionConfig(),
         seg::Union{Nothing,SourceSegments}=nothing)
     ms = mode_setup(nd, s, l, m, omega; cfg=cfg)
-    sr = 0.0; si = 0.0; cr = 0.0; ci = 0.0; absum = 0.0        # Kahan sums of the real and imaginary parts
     K = seg === nothing ? 0 : ncomponents(seg)
+    # function barrier: cfg.yopts is an abstract NamedTuple, so the type of ms is not inferred here
+    sr, si, absum, kr, ki, kab = _node_pass(ms, nd, omega, m, seg, K)
+    A = finish_amplitude(ms, complex(sr, si), absum, length(nd.r), cfg)
+    K > 1 || return A
+    lin = 4im * cfg.mu * ms.Sobs / (ms.Bsn * omega); pref = abs(lin)       # H = lin x sum (finish_amplitude)
+    Hk = [lin * complex(kr[k], ki[k]) for k in 1:K]
+    nk = [pref * kab[k] * max(eps(Float64) * sqrt(length(nd.r)), cfg.y_rel_noise) for k in 1:K]
+    ModeAmplitude(A.omega, A.I, A.Z, A.H, A.Bsn, A.Sobs, A.noise, A.absum, Hk, nk)
+end
+
+# the node loop of mode_amplitude: Kahan sums of the whole integrand and of each segment
+function _node_pass(ms::ModeSetup, nd::SourceNodes, omega::Float64, m::Int, seg, K::Int)
+    sr = 0.0; si = 0.0; cr = 0.0; ci = 0.0; absum = 0.0        # Kahan sums of the real and imaginary parts
     kr = zeros(K); ki = zeros(K); kcr = zeros(K); kci = zeros(K); kab = zeros(K)
     @inbounds for i in eachindex(nd.r)
         term = nd.weight[i] * _kernel_reduced(ms, nd, i) * cis(omega * nd.v[i] - m * nd.psi[i] - _bigphi(omega, m, nd.rstar[i], nd.phiH[i]))
@@ -223,12 +235,7 @@ function mode_amplitude(nd::SourceNodes, s::Int, l::Int, m::Int, omega::Float64;
             y = imag(tk) - kci[k]; t = ki[k] + y; kci[k] = (t - ki[k]) - y; ki[k] = t
         end
     end
-    A = finish_amplitude(ms, complex(sr, si), absum, length(nd.r), cfg)
-    K > 1 || return A
-    lin = 4im * cfg.mu * ms.Sobs / (ms.Bsn * omega); pref = abs(lin)       # H = lin x sum (finish_amplitude)
-    Hk = [lin * complex(kr[k], ki[k]) for k in 1:K]
-    nk = [pref * kab[k] * max(eps(Float64) * sqrt(length(nd.r)), cfg.y_rel_noise) for k in 1:K]
-    ModeAmplitude(A.omega, A.I, A.Z, A.H, A.Bsn, A.Sobs, A.noise, A.absum, Hk, nk)
+    sr, si, absum, kr, ki, kab
 end
 
 function finish_amplitude(ms::ModeSetup, sum::ComplexF64, absum::Float64, nnodes::Int, cfg::ConvolutionConfig)

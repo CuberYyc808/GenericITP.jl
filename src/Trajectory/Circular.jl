@@ -102,27 +102,70 @@ function circular_start(I::ISSOData, M::CircularModel; L0=-60.0)
     (λ0=λ0, y0=[r0, ur, 0.0, 0.0, 0.0, E0, L, Q0])
 end
 
+"""
+    add_epicycle!(y, M, A, phase)
+
+Small eccentricity on the adiabatic branch: r -> r + A cos(phase), u_r -> u_r - A w sin(phase), with w = sqrt(-R_rr/2)
+the epicyclic frequency in Mino time, and Lz re-solved from the mass shell R(r) = u_r^2 at fixed (E, Q). A = e r to
+first order in e.
+"""
+function add_epicycle!(y, M::CircularModel, A, phase)
+    a = M.a; r, ur, E, L, Q = y[1], y[2], y[6], y[7], y[8]
+    w = sqrt(-Rrr(a, E, L, Q, r) / 2)
+    r += A * cos(phase); ur -= A * w * sin(phase)
+    for _ in 1:50
+        dL = (Rpot(a, E, L, Q, r) - ur^2) / RC(a, E, L, Q, r)[2]; L -= dL
+        abs(dL) < 1e-16 * abs(L) && break
+    end
+    y[1] = r; y[2] = ur; y[7] = L
+    y
+end
+
 function circular_run(M::CircularModel, λ0, y0)
-    crossings = Float64[]; λtaper = Ref(NaN)
+    crossings = Float64[]; apocentres = Float64[]; λtaper = Ref(NaN)
+    apocentre!(i) = Rr(M.a, i.u[6], i.u[7], i.u[8], i.u[1]) < 0 && push!(apocentres, i.t)
     callbacks = DE.CallbackSet(_cb((u, t, i) -> u[1] - M.rLR, nothing, DE.terminate!),
                                _cb((u, t, i) -> u[1] - M.rI, nothing, i -> push!(crossings, i.t)),
-                               _cb((u, t, i) -> u[1] - M.rf, nothing, i -> (λtaper[] = i.t)))
+                               _cb((u, t, i) -> u[1] - M.rf, nothing, i -> (λtaper[] = i.t)),
+                               _cb((u, t, i) -> u[2], nothing, apocentre!))
     sol = DE.solve(DE.ODEProblem(rhs!, copy(y0), (λ0, λ0 + 100abs(λ0)), M), DE.Vern9(); SOLVER..., callback=callbacks, dense=true)
-    (sol=sol, crossings=crossings, λtaper=λtaper[])
+    (sol=sol, crossings=crossings, apocentres=apocentres, λtaper=λtaper[])
+end
+
+"Osculating eccentricity at the last apocentre before the turn-off (0 if there is none)."
+function last_apocentre_e(M::CircularModel, R)
+    A = filter(<(R.λtaper), R.apocentres)
+    isempty(A) && return 0.0
+    y = R.sol(A[end]); o = osculating_orbit(M.a, y[6], y[7], y[8])
+    o === nothing ? 0.0 : o.e
 end
 
 """
-    isso_trajectory(a, x, mu, chi_a; isso=isso_data_cached(a, x), L0=-60)
+    isso_trajectory(a, x, mu, chi_a; e=0, phase=0, isso=isso_data_cached(a, x), L0=-60)
 
-e = 0 transition from the ISSO of inclination x. The reference point lambda_ref is the last downward crossing of r_I,
-with polar phase chi_a there. The history starts at Ori-Thorne time L0.
+Transition from the ISSO of inclination x (ISCO for x = +-1). The reference point lambda_ref is the last downward
+crossing of r_I, with polar phase chi_a there. The history starts at Ori-Thorne time L0.
+
+Small eccentricity (the regular small-e branch): the same equations, with an epicycle of radial phase `phase` added to
+the start state; its amplitude is shot so that the osculating eccentricity at the last apocentre before the plunge is
+`e`. The natural small parameter is e p / s_x, s_x ~ mu^(2/5) the Ori-Thorne width; e = 0 gives the circular trajectory.
 """
-function isso_trajectory(a, x, mu, chi_a; isso::ISSOData=isso_data_cached(a, x), L0=-60.0)
+function isso_trajectory(a, x, mu, chi_a; e=0.0, phase=0.0, isso::ISSOData=isso_data_cached(a, x), L0=-60.0)
     I = isso; eq = abs(x) == 1
     rLR = photon_ring_radius(a, I.L, I.Q)
     M = CircularModel(a, Float64(mu), eq, I.kE, I.kL, I.kQ, I.rI, rLR, (I.rI + rLR) / 2, horizons(a)[1])
     st = circular_start(I, M; L0=L0); y0 = copy(st.y0)
     R = circular_run(M, st.λ0, y0)
+    A = 0.0
+    if e > 0                                        # amplitude of the start epicycle: e at the last apocentre ~ A
+        A = e * st.y0[1]
+        for _ in 1:12
+            y0 = add_epicycle!(copy(st.y0), M, A, phase); R = circular_run(M, st.λ0, y0)
+            el = last_apocentre_e(M, R)
+            abs(el / e - 1) < 1e-9 && break
+            A *= e / el
+        end
+    end
     for _ in 1:6                                    # r(lambda) and the constants do not depend on chi: shift chi0
         d = mod(R.sol(R.crossings[end])[3] - chi_a + pi, 2pi) - pi
         abs(d) < 1e-9 && break
@@ -130,9 +173,10 @@ function isso_trajectory(a, x, mu, chi_a; isso::ISSOData=isso_data_cached(a, x),
     end
     λI = R.crossings[end]; yL = R.sol.u[end]; λL = R.sol.t[end]
     H = handover(a, yL, eq)
-    info = Dict{String,Any}("kind" => "circular", "a" => a, "e" => 0.0, "x" => x, "mu" => mu, "chi_a" => chi_a, "L0" => L0,
+    info = Dict{String,Any}("kind" => "circular", "a" => a, "e" => e, "e_last_apocentre" => last_apocentre_e(M, R),
+        "epicycle_amplitude" => A, "phase" => phase, "x" => x, "mu" => mu, "chi_a" => chi_a, "L0" => L0,
         "r_ISSO" => I.rI, "kE" => I.kE, "kL" => I.kL, "kQ" => I.kQ, "lambda0" => st.λ0, "lambda_ref" => λI,
-        "apocentres" => Float64[], "turns_before_ref" => (R.sol(λI)[5] - y0[5]) / 2pi,
+        "apocentres" => Float64[], "radial_apocentres" => R.apocentres, "turns_before_ref" => (R.sol(λI)[5] - y0[5]) / 2pi,
         "t_LR_raw" => yL[4], "phi_LR_raw" => yL[5], "E_LR" => H.E, "L_LR" => H.L, "Q_LR" => H.Q,
         "polar_match_error" => H.polar_error, "KG_case_id" => string(H.g.case_id))
     T = ITPTrajectory(a, M, R.sol, nothing, st.λ0, λL, R.λtaper, st.λ0, st.λ0, H.g, H.λKG,

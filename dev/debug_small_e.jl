@@ -9,7 +9,7 @@ Fn = [(0.034909715438176725, 0.15525548954990778, 0.0), (0.03460382260852312, 0.
       (0.02142508871220509, 0.11019292530330842, 0.0)]
 Fu = [0.035233473414474636, 0.15627394589351049, 0.0]
 ps = G.KG.kerr_geo_separatrix(a, es, x)
-@printf("p_s(e=%g) = %.15f, p_s(0) = %.15f, ISCO %.15f\n", es, ps, G.KG.kerr_geo_separatrix(a, 0.0, x), G.KG.kerr_geo_isco(a))
+@printf("p_s(e=%g) = %.15f, p_s(0) = %.15f, ISCO %.15f\n", es, ps, G.KG.kerr_geo_separatrix(a, 0.0, x), G.KG.kerr_geo_isco(a, 1.0))
 for (p, e) in ((ps + 1e-4, es), (ps + 1e-4, es / 2), (G.KG.kerr_geo_separatrix(a, es / 2, x) + 1e-4, es / 2), (ps + 1e-3, 1.5es))
     E, L, Q = G.constants_pex(a, p, e, x)
     z = G.radial_roots_sorted(a, E, L, Q); o = G.osculating_orbit(a, E, L, Q)

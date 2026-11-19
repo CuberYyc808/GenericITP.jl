@@ -11,7 +11,10 @@ function rstar_of_r(a, r)
 end
 
 "Horizon-regular azimuth shift: psi = phi + horizon_azimuth(a, r)."
-horizon_azimuth(a, r) = (rp, rm = horizons(a); a / (rp - rm) * log((r - rp) / (r - rm)))
+function horizon_azimuth(a, r)
+    rp, rm = horizons(a)
+    a / (rp - rm) * log((r - rp) / (r - rm))
+end
 
 "Radial potential R(r) = P^2 - Delta (r^2 + (Lz - a E)^2 + Q), with (dr/dlambda)^2 = R."
 Rpot(a, E, L, Q, r) = (P = E * (r^2 + a^2) - a * L; Δ = r^2 - 2r + a^2; P^2 - Δ * (r^2 + (L - a * E)^2 + Q))

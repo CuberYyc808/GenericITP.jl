@@ -115,3 +115,25 @@ function itp_trajectory(a, e, x, mu, U_a, chi_a; flux::FluxTable, n_back::Intege
     info["crossing"] = crossing(T)
     T
 end
+
+"""
+    cycle_fluxes(T::ITPTrajectory) -> Vector of (cycle, d, dE_rel, dL_rel)
+
+Per radial cycle of the backward history (cycle 1 = the one that ends at the anchor): the energy and angular momentum
+lost between consecutive apocentres over the BL time between them, against the table flux at the mean separatrix
+distance of the two apocentres; dE_rel = <E'>/(-mu F_E) - 1. On the adiabatic side this is the non-adiabatic
+O((Delta d / d)^2) difference, ~ 5e-3 / k^2 for cycle k.
+"""
+function cycle_fluxes(T::ITPTrajectory)
+    M = T.model; A = reverse(T.info["apocentres"])          # anchor first, then further back
+    y(λ) = λ >= T.λsplit ? T.forward(λ) : T.backward(λ)
+    dist(s) = separatrix_distance(M.tb, osculating_orbit(M.a, s[6], s[7], s[8]))
+    rows = NamedTuple[]
+    for k in 1:length(A)-1
+        s1, s0 = y(A[k]), y(A[k+1])
+        d = (dist(s1) + dist(s0)) / 2
+        F = fluxes(M.tb, d); Δt = s1[4] - s0[4]
+        push!(rows, (cycle=k, d=d, dE_rel=(s1[6] - s0[6]) / Δt / (-M.mu * F[1]) - 1, dL_rel=(s1[7] - s0[7]) / Δt / (-M.mu * F[2]) - 1))
+    end
+    rows
+end

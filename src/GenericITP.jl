@@ -53,7 +53,7 @@ include("IO.jl")
 
 # trajectory
 export AbstractSourceTrajectory, SourceState, source_state, lambda_horizon, lambda_past, constants, landmarks, lambda_at_radius
-export FluxTable, fluxes, norms, ITPModel, anchor_window, read_window, ITPTrajectory, itp_trajectory, crossing
+export FluxTable, fluxes, norms, ITPModel, anchor_window, read_window, ITPTrajectory, itp_trajectory, crossing, cycle_fluxes
 export ISSOData, isso_data, isso_data_cached, isso_trajectory, GeodesicTrajectory, plunge_geodesic, photon_ring_radius
 # waveform
 export WindowConfig, WindowSpec, make_window, default_window, SourceConfig, source_nodes, SegmentConfig, source_segments

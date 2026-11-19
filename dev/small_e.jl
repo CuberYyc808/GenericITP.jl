@@ -16,7 +16,7 @@ else
         t = @elapsed F = gsn_fluxes(a, ps + di, es, x); push!(Fn, F)
         @printf("GSN flux d = %.3f: %s (%.0f s)\n", di, F, t); flush(stdout)
     end
-    _, ru = G.separatrix_energy(a, G.constants_pex(a, ps, es, x)[2], G.constants_pex(a, ps, es, x)[3], ps / (1 + es), G.constants_pex(a, ps, es, x)[1])
+    Es, Ls, Qs = G.constants_pex(a, ps, es, x); _, ru = G.separatrix_energy(a, Ls, Qs, ps / (1 + es), Es)
     t = @elapsed Fu = gsn_fluxes(a, ru, 0.0, x); @printf("GSN flux unstable orbit r_u = %.6f: %s (%.0f s)\n", ru, Fu, t)
     Fu = abs(x) == 1 ? (Fu[1], Fu[2], 0.0) : Fu
     t = @elapsed tb = build_flux_table(a, es, x, d, Fn, collect(Fu); mu=mu, file=file); @printf("table built in %.0f s\n", t)

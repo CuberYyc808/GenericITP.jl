@@ -1,0 +1,18 @@
+# Why is the ecc window bisection at mu = 1e-4 slow? Time every leg of Algorithm 1.
+using GenericITP, Printf
+import GenericITP as G
+flux = FluxTable(joinpath(@__DIR__, "..", "test", "data", "tables_ecc.toml"))
+so = flux.separatrix; a = 0.9; mu = parse(Float64, get(ENV, "DBG_MU", "1e-4"))
+Es, Ls, Qs, ps = (Float64(so[k]) for k in ("E_s", "L_s", "Q_s", "p_s"))
+_, ru = G.separatrix_energy(a, Ls, Qs, ps / 1.85, Es); rLR = photon_ring_radius(a, Ls, Qs)
+M = G.ITPModel(a, mu, flux, true, ru, rLR, (rLR + ru) / 2, G.horizons(a)[1], Es, Ls, Qs)
+t = @elapsed B = G.backward_leg(M, G.anchor_state(M, 0.0, 0.0), 1; dense=false)
+y1 = B.apocentres[1][2]; Dm = -G.energy_offset(M, y1[6], y1[7], y1[8])
+@printf("Dm %.4e (%.1f s)\n", Dm, t); flush(stdout)
+for f in (-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0)
+    dE = f * Dm
+    t1 = @elapsed F = G.forward_leg(M, G.anchor_state(M, dE, 0.0); stop_at_pericentre=true, dense=false)
+    t2 = @elapsed P = G.backward_leg(M, G.anchor_state(M, dE, 0.0), 1; stop_at_pericentre=true, dense=false)
+    @printf("dE/Dm %+.2f: forward %.1f s (peri %s, end lambda %.2f r %.4f), backward %.1f s (peri %s, end lambda %.2f r %.4f)\n", f, t1,
+            !isempty(F.pericentres), F.sol.t[end], F.sol.u[end][1], t2, !isempty(P.pericentres), P.sol.t[end], P.sol.u[end][1]); flush(stdout)
+end

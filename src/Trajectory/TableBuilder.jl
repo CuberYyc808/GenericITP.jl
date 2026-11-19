@@ -80,6 +80,24 @@ function torus_norms(tb::FluxTable, mu, E, L, Q; n1=4096, n2=64)
     (NE=NE, NL=NL, kR=(rL * sw - sp) / sr, p=p, e=e)
 end
 
+"""
+    circular_norms(a, equatorial, r, E, L, Q) -> (NE, NL, kR=0, p=r, e=0)
+
+The norms on a circular (spherical) orbit of radius r: u_r = 0, only the polar average remains. N is even in e, so this
+is the e = 0 value to O(e^2).
+"""
+function circular_norms(a, equatorial, r, E, L, Q; n2=4096)
+    A, bzp, bzm = polar_amplitude(a, E, L, Q)
+    sw = 0.0; s1 = 0.0; s2 = 0.0
+    for χ in (equatorial ? (0.0,) : [2pi * (j - 0.5) / n2 for j in 1:n2])
+        z = A * sin(χ); χd = equatorial ? 1.0 : sqrt(max(bzp - bzm * sin(χ)^2, 0.0))
+        uth = equatorial ? 0.0 : -A * cos(χ) * χd / sqrt(1 - z^2)
+        Tt, Tp = dt_dphi(a, E, L, Q, r, 1 - z^2); sE, sL = loss_profiles(r, 0.0, acos(z), uth, Tt, Tp)
+        w = Tt / χd; sw += w; s1 += w * sE; s2 += w * sL
+    end
+    (NE=s1 / sw, NL=s2 / sw, kR=0.0, p=r, e=0.0)
+end
+
 "Constants (E, Lz, Q) of the geodesic (a, p, e, x) from KerrGeodesics."
 function constants_pex(a, p, e, x)
     c = KG.kerr_geo_constants_of_motion(a, p, e, x)
@@ -131,6 +149,37 @@ function adiabatic_path(tb::FluxTable, dmin, dmax, nd)
     d, path
 end
 
+"First-order dependence of the norms on (e, x) off the adiabatic path: e at fixed d (p moving with p_s(e)), x at fixed (p, e)."
+function norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force)
+    nd = length(dd)
+    ep = [z.e for z in tn]; xp = [eq ? 1.0 : inclination_x(a, C...) for C in path]
+    lnN(p, e, x) = (z = torus_norms(tb0, mu, constants_pex(a, p, e, x)...); (log(z.NE), log(z.NL), z.kR))
+    ce = NTuple{3,Float64}[]; cx = NTuple{3,Float64}[]
+    for k in 1:nd
+        d, p, e, x = dd[k], tn[k].p, ep[k], xp[k]
+        he = min(1e-3, e / 2)
+        if he > 1e-7
+            up = lnN(KG.kerr_geo_separatrix(a, e + he, x_s) + d, e + he, x); dn = lnN(KG.kerr_geo_separatrix(a, e - he, x_s) + d, e - he, x)
+            push!(ce, ntuple(j -> (up[j] - dn[j]) / 2he, 3))
+        else                                   # (nearly) circular: one-sided
+            he = 1e-6
+            up = lnN(KG.kerr_geo_separatrix(a, e + he, x_s) + d, e + he, x); dn = lnN(KG.kerr_geo_separatrix(a, e, x_s) + d, e, x)
+            push!(ce, ntuple(j -> (up[j] - dn[j]) / he, 3))
+        end
+        if eq
+            push!(cx, (0.0, 0.0, 0.0))
+        else
+            hx = 1e-5; up = lnN(p, e, x + hx); dn = lnN(p, e, x - hx)
+            push!(cx, ntuple(j -> (up[j] - dn[j]) / 2hx, 3))
+        end
+    end
+    if !radial_force                           # no radial force: k_R and its corrections are zero (k_R is 0/0 at e = 0)
+        ce = [(v[1], v[2], 0.0) for v in ce]; cx = [(v[1], v[2], 0.0) for v in cx]
+    end
+    NormCorrection(log(3e-4), log(2e-3), cubic_spline(ld, ep), cubic_spline(ld, xp),
+        ntuple(j -> cubic_spline(ld, [v[j] for v in ce]), 3), ntuple(j -> cubic_spline(ld, [v[j] for v in cx]), 3))
+end
+
 """
     build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4, dmax=0.3, nd=40, file="")
 
@@ -165,34 +214,13 @@ function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4
     tb0 = FluxTable(a, eq, sep, eg, pg, rate, 0.05, flat, seplaw, nothing, nothing, file)
     # norms on the path
     dd, path = adiabatic_path(tb0, dmin, dmax, nd); ld = log.(dd)
-    tn = [torus_norms(tb0, mu, C...) for C in path]
-    ep = [z.e for z in tn]; xp = [eq ? 1.0 : inclination_x(a, C...) for C in path]
-    # first-order dependence on e (fixed d, p moving with p_s(e)) and x (fixed p, e)
-    lnN(p, e, x) = (z = torus_norms(tb0, mu, constants_pex(a, p, e, x)...); (log(z.NE), log(z.NL), z.kR))
-    ce = NTuple{3,Float64}[]; cx = NTuple{3,Float64}[]
-    for k in 1:nd
-        d, p, e, x = dd[k], tn[k].p, ep[k], xp[k]
-        he = min(1e-3, e / 2)
-        if he > 1e-7
-            up = lnN(KG.kerr_geo_separatrix(a, e + he, x_s) + d, e + he, x); dn = lnN(KG.kerr_geo_separatrix(a, e - he, x_s) + d, e - he, x)
-            push!(ce, ntuple(j -> (up[j] - dn[j]) / 2he, 3))
-        else                                   # (nearly) circular: one-sided
-            he = 1e-6
-            up = lnN(KG.kerr_geo_separatrix(a, e + he, x_s) + d, e + he, x); dn = lnN(KG.kerr_geo_separatrix(a, e, x_s) + d, e, x)
-            push!(ce, ntuple(j -> (up[j] - dn[j]) / he, 3))
-        end
-        if eq
-            push!(cx, (0.0, 0.0, 0.0))
-        else
-            hx = 1e-5; up = lnN(p, e, x + hx); dn = lnN(p, e, x - hx)
-            push!(cx, ntuple(j -> (up[j] - dn[j]) / 2hx, 3))
-        end
+    if e_s == 0                                 # circular family: polar averages, no (e, x) correction (N is even in e)
+        tn = [circular_norms(a, eq, ps + dd[k], path[k]...) for k in 1:nd]
+        corr = nothing
+    else
+        tn = [torus_norms(tb0, mu, C...) for C in path]
+        corr = norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force)
     end
-    if !radial_force                           # no radial force: k_R and its corrections are zero (k_R is 0/0 at e = 0)
-        ce = [(v[1], v[2], 0.0) for v in ce]; cx = [(v[1], v[2], 0.0) for v in cx]
-    end
-    corr = NormCorrection(log(3e-4), log(2e-3), cubic_spline(ld, ep), cubic_spline(ld, xp),
-        ntuple(j -> cubic_spline(ld, [v[j] for v in ce]), 3), ntuple(j -> cubic_spline(ld, [v[j] for v in cx]), 3))
     # matching law of the norms below d_min: shape on the unstable orbit at r_u
     ru = e_s == 0 ? ps : separatrix_energy(a, Ls, Qs, ps / (1 + e_s), Es)[2]    # e_s = 0: r_u is the ISSO (triple root)
     A, bzp, bzm = polar_amplitude(a, Es, Ls, Qs)

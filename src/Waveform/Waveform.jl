@@ -23,8 +23,8 @@ end
 """
     default_window(T::ITPTrajectory) -> (lambda_rel, WindowConfig)
 
-The source is switched on over the earliest radial period of the history: w = eps at the first apocentre, w = 1 - eps
-at the second. For e = 0 the ramp covers the first half of the history before the ISSO crossing.
+The source is switched on over the earliest radial period of the history: w = 1 - eps at the second apocentre, the ramp
+over 0.9 of the BL time back to the first (the Letter Figure 1 rule). For e = 0 the ramp covers the first half of the history before the ISSO crossing.
 """
 function default_window(T::ITPTrajectory)
     A = T.info["apocentres"]
@@ -33,7 +33,7 @@ function default_window(T::ITPTrajectory)
         λrel = (T.λpast + T.info["lambda_ref"]) / 2
         return λrel, WindowConfig(extension_angle=nothing, extension_t=0.9 * (tof(λrel) - tof(T.λpast)), past_margin=0.0)
     end
-    A[2], WindowConfig(extension_angle=nothing, extension_t=tof(A[2]) - tof(A[1]), past_margin=0.0)
+    A[2], WindowConfig(extension_angle=nothing, extension_t=0.9 * (tof(A[2]) - tof(A[1])), past_margin=0.0)
 end
 
 """

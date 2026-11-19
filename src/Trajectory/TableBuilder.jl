@@ -90,20 +90,25 @@ end
 inclination_x(a, E, L, Q) = sign(L) * sqrt(max(1 - polar_amplitude(a, E, L, Q)[1]^2, 0.0))
 
 """
-    adiabatic_path(tb, d) -> Vector of (E, Lz, Q)
+    adiabatic_path(tb, dmin, dmax, nd) -> (d, C)
 
-Constants on the adiabatic path into the separatrix point of `tb` at the separatrix distances d (increasing, from the
-first one): dC/ds = F(d(C)) from C(p_s + d[1], e_s, x_s).
+The adiabatic path into the separatrix point of `tb`: dC/ds = F(d(C)) from C(p_s + dmin, e_s, x_s), sampled at nd
+log-spaced separatrix distances from dmin up to dmax. For a nearly circular separatrix point the fixed-e fluxes drive the
+backward path to e = 0 before dmax; the path then ends there (eccentricity 1e-6) and the table covers d up to that point.
 """
-function adiabatic_path(tb::FluxTable, d)
+function adiabatic_path(tb::FluxTable, dmin, dmax, nd)
     so = tb.separatrix; a = tb.a
-    C0 = collect(constants_pex(a, separatrix_p(tb, Float64(so["e_s"])) + d[1], Float64(so["e_s"]), Float64(so["x_s"])))
+    C0 = collect(constants_pex(a, separatrix_p(tb, Float64(so["e_s"])) + dmin, Float64(so["e_s"]), Float64(so["x_s"])))
     dist(C) = separatrix_distance(tb, osculating_orbit(a, C[1], C[2], C[3]))
+    ecc(C) = (o = osculating_orbit(a, C[1], C[2], C[3]); o === nothing ? -1.0 : o.e)
     rhs!(dC, C, p, s) = (F = fluxes(tb, dist(C)); dC[1] = F[1]; dC[2] = F[2]; dC[3] = tb.equatorial ? 0.0 : F[3]; nothing)
-    cb = DE.ContinuousCallback((C, s, i) -> dist(C) - d[end] * (1 + 1e-7), DE.terminate!)
+    cb = DE.CallbackSet(DE.ContinuousCallback((C, s, i) -> dist(C) - dmax * (1 + 1e-7), DE.terminate!),
+                        DE.ContinuousCallback((C, s, i) -> ecc(C) - 1e-6, nothing, DE.terminate!))
     sol = DE.solve(DE.ODEProblem(rhs!, C0, (0.0, 1e6)), DE.Vern9(); reltol=1e-12, abstol=1e-15, callback=cb)
-    path = Vector{Vector{Float64}}(undef, length(d)); path[1] = C0
-    for k in 2:length(d)
+    dend = min(dmax, dist(sol.u[end]) * (1 - 1e-9))
+    d = exp.(range(log(dmin), log(dend); length=nd))
+    path = Vector{Vector{Float64}}(undef, nd); path[1] = C0
+    for k in 2:nd
         lo, hi = 0.0, sol.t[end]
         for _ in 1:200
             mid = (lo + hi) / 2; dist(sol(mid)) < d[k] ? (lo = mid) : (hi = mid)
@@ -111,7 +116,7 @@ function adiabatic_path(tb::FluxTable, d)
         end
         path[k] = sol((lo + hi) / 2)
     end
-    path
+    d, path
 end
 
 """
@@ -145,8 +150,7 @@ function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4
     flat = ntuple(k -> PPoly([log(dmin), log(dmax)], reshape([0.0, 0.0, 0.0, 1.0], 4, 1)), 3)   # norms 1 while the path is built
     tb0 = FluxTable(a, eq, sep, eg, pg, rate, 0.05, flat, seplaw, nothing, nothing, file)
     # norms on the path
-    dd = exp.(range(log(dmin), log(dmax); length=nd)); ld = log.(dd)
-    path = adiabatic_path(tb0, dd)
+    dd, path = adiabatic_path(tb0, dmin, dmax, nd); ld = log.(dd)
     tn = [torus_norms(tb0, mu, C...) for C in path]
     ep = [z.e for z in tn]; xp = [eq ? 1.0 : inclination_x(a, C...) for C in path]
     # first-order dependence on e (fixed d, p moving with p_s(e)) and x (fixed p, e)

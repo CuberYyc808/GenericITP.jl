@@ -102,10 +102,11 @@ function adiabatic_path(tb::FluxTable, dmin, dmax, nd)
     dist(C) = separatrix_distance(tb, osculating_orbit(a, C[1], C[2], C[3]))
     ecc(C) = (o = osculating_orbit(a, C[1], C[2], C[3]); o === nothing ? -1.0 : o.e)
     rhs!(dC, C, p, s) = (F = fluxes(tb, dist(C)); dC[1] = F[1]; dC[2] = F[2]; dC[3] = tb.equatorial ? 0.0 : F[3]; nothing)
-    cb = DE.CallbackSet(DE.ContinuousCallback((C, s, i) -> dist(C) - dmax * (1 + 1e-7), DE.terminate!),
-                        DE.ContinuousCallback((C, s, i) -> ecc(C) - 1e-6, nothing, DE.terminate!))
+    circular = Float64(so["e_s"]) == 0                # e_s = 0: the path is the circular (spherical) family itself
+    reach = DE.ContinuousCallback((C, s, i) -> dist(C) - dmax * (1 + 1e-7), DE.terminate!)
+    cb = circular ? DE.CallbackSet(reach) : DE.CallbackSet(reach, DE.ContinuousCallback((C, s, i) -> ecc(C) - 1e-6, nothing, DE.terminate!))
     sol = DE.solve(DE.ODEProblem(rhs!, C0, (0.0, 1e6)), DE.Vern9(); reltol=1e-12, abstol=1e-15, callback=cb)
-    ok(s) = (C = sol(s); ecc(C) > 2e-6 && dist(C) > 0)
+    ok(s) = (C = sol(s); dist(C) > 0 && (circular || ecc(C) > 2e-6))
     send = sol.t[end]
     if !ok(send)                              # the last valid point: bisect back from the end
         lo, hi = 0.0, send
@@ -183,10 +184,13 @@ function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4
             push!(cx, ntuple(j -> (up[j] - dn[j]) / 2hx, 3))
         end
     end
+    if !radial_force                           # no radial force: k_R and its corrections are zero (k_R is 0/0 at e = 0)
+        ce = [(v[1], v[2], 0.0) for v in ce]; cx = [(v[1], v[2], 0.0) for v in cx]
+    end
     corr = NormCorrection(log(3e-4), log(2e-3), cubic_spline(ld, ep), cubic_spline(ld, xp),
         ntuple(j -> cubic_spline(ld, [v[j] for v in ce]), 3), ntuple(j -> cubic_spline(ld, [v[j] for v in cx]), 3))
     # matching law of the norms below d_min: shape on the unstable orbit at r_u
-    _, ru = separatrix_energy(a, Ls, Qs, ps / (1 + e_s), Es)
+    ru = e_s == 0 ? ps : separatrix_energy(a, Ls, Qs, ps / (1 + e_s), Es)[2]    # e_s = 0: r_u is the ISSO (triple root)
     A, bzp, bzm = polar_amplitude(a, Es, Ls, Qs)
     if eq
         Tt, Tp = dt_dphi(a, Es, Ls, Qs, ru, 1.0); Nu = loss_profiles(ru, 0.0, pi / 2, 0.0, Tt, Tp)

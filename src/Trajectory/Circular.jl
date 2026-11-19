@@ -121,11 +121,11 @@ function add_epicycle!(y, M::CircularModel, A, phase)
     y
 end
 
-function circular_run(M::CircularModel, λ0, y0)
+function circular_run(M, λ0, y0, rI=M.rI)
     crossings = Float64[]; apocentres = Float64[]; λtaper = Ref(NaN)
     apocentre!(i) = Rr(M.a, i.u[6], i.u[7], i.u[8], i.u[1]) < 0 && push!(apocentres, i.t)
     callbacks = DE.CallbackSet(_cb((u, t, i) -> u[1] - M.rLR, nothing, DE.terminate!),
-                               _cb((u, t, i) -> u[1] - M.rI, nothing, i -> push!(crossings, i.t)),
+                               _cb((u, t, i) -> u[1] - rI, nothing, i -> push!(crossings, i.t)),
                                _cb((u, t, i) -> u[1] - M.rf, nothing, i -> (λtaper[] = i.t)),
                                _cb((u, t, i) -> u[2], nothing, apocentre!))
     sol = DE.solve(DE.ODEProblem(rhs!, copy(y0), (λ0, λ0 + 100abs(λ0)), M), DE.Vern9(); SOLVER..., callback=callbacks, dense=true)
@@ -133,14 +133,14 @@ function circular_run(M::CircularModel, λ0, y0)
 end
 
 "Osculating eccentricity of the constants at Mino time λ (0 if the osculating orbit is not bound)."
-function osculating_e(M::CircularModel, R, λ)
+function osculating_e(M, R, λ)
     y = R.sol(λ); o = osculating_orbit(M.a, y[6], y[7], y[8])
     o === nothing ? 0.0 : o.e
 end
 
 "Osculating eccentricity at the last apocentre before the turn-off (0 if there is none: the inward drift is faster than
 the epicycle, e p < ~ s_x)."
-function last_apocentre_e(M::CircularModel, R)
+function last_apocentre_e(M, R)
     A = filter(<(R.λtaper), R.apocentres)
     isempty(A) ? 0.0 : osculating_e(M, R, A[end])
 end
@@ -158,21 +158,25 @@ radial drift). The trajectory depends smoothly on e and is the circular one at e
 e p / s_x, s_x ~ mu^(2/5) the Ori-Thorne width: below it the inward drift is faster than the epicycle and there are no
 radial turning points near the plunge. `info["e_last_apocentre"]` is the eccentricity at the last apocentre when there
 is one (the definition of e on the eccentric branch).
+
+With `flux` (a FluxTable of the separatrix point e_s = 0, built with `radial_force=false`) the equations are those of the
+eccentric branch, with the same GSN fluxes F(d), loss profiles and norms, so that the two branches share their flux model;
+without it the rates are the constant ISSO fluxes (Ori-Thorne).
 """
-function isso_trajectory(a, x, mu, chi_a; e=0.0, phase=0.0, isso::ISSOData=isso_data_cached(a, x), L0=-60.0)
+function isso_trajectory(a, x, mu, chi_a; e=0.0, phase=0.0, isso::ISSOData=isso_data_cached(a, x), L0=-60.0, flux=nothing)
     I = isso; eq = abs(x) == 1
     rLR = photon_ring_radius(a, I.L, I.Q)
-    M = CircularModel(a, Float64(mu), eq, I.kE, I.kL, I.kQ, I.rI, rLR, (I.rI + rLR) / 2, horizons(a)[1])
-    st = circular_start(I, M; L0=L0); y0 = copy(st.y0)
-    R = circular_run(M, st.λ0, y0)
+    C = CircularModel(a, Float64(mu), eq, I.kE, I.kL, I.kQ, I.rI, rLR, (I.rI + rLR) / 2, horizons(a)[1])
+    # with a table: the forced geodesic of the eccentric branch (fluxes F(d), loss profiles, norms; the table has k_R = 0)
+    M = flux === nothing ? C : ITPModel(a, Float64(mu), flux, eq, I.rI, rLR, (I.rI + rLR) / 2, horizons(a)[1], I.E, I.L, I.Q)
+    st = circular_start(I, C; L0=L0); y0 = copy(st.y0)
     A = e * st.y0[1]                                # epicycle amplitude: eccentricity e of the start state
-    if e > 0
-        y0 = add_epicycle!(copy(st.y0), M, A, phase); R = circular_run(M, st.λ0, y0)
-    end
-    for _ in 1:6                                    # r(lambda) and the constants do not depend on chi: shift chi0
+    e > 0 && (y0 = add_epicycle!(y0, C, A, phase))
+    R = circular_run(M, st.λ0, y0, I.rI)
+    for _ in 1:6                                    # r(lambda) and the constants do not depend on chi (e = 0): shift chi0
         d = mod(R.sol(R.crossings[end])[3] - chi_a + pi, 2pi) - pi
         abs(d) < 1e-9 && break
-        y0[3] -= d; R = circular_run(M, st.λ0, y0)
+        y0[3] -= d; R = circular_run(M, st.λ0, y0, I.rI)
     end
     λI = R.crossings[end]; yL = R.sol.u[end]; λL = R.sol.t[end]
     H = handover(a, yL, eq)

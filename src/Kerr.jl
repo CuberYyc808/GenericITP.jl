@@ -66,6 +66,23 @@ function radial_roots_sorted(a, E, L, Q)
     sort(complex.(eigvals(C)); by=z -> -real(z))
 end
 
+"Aberth iterations on the quartic R(r)/(E^2 - 1) from the starting roots z."
+function polished_roots(a, E, L, Q, z; iterations=30)
+    c4 = E^2 - 1
+    c = (1.0, 2 / c4, (a^2 * (E^2 - 1) - L^2 - Q) / c4, 2((L - a * E)^2 + Q) / c4, -a^2 * Q / c4)
+    P(x) = (((c[1] * x + c[2]) * x + c[3]) * x + c[4]) * x + c[5]
+    dP(x) = ((4c[1] * x + 3c[2]) * x + 2c[3]) * x + c[4]
+    w = ComplexF64.(z) .+ 1e-9im .* (1:4)          # break the conjugate symmetry so that pairs can separate or merge
+    for _ in 1:iterations
+        for i in 1:4
+            q = P(w[i]) / dP(w[i])
+            s = sum(1 / (w[i] - w[j]) for j in 1:4 if j != i)
+            w[i] -= q / (1 - q * s)
+        end
+    end
+    w
+end
+
 """
     osculating_orbit(a, E, L, Q)
 
@@ -80,7 +97,15 @@ function osculating_orbit(a, E, L, Q)
         rc = real(z[1])
         return (p=rc, e=0.0, r1=rc, r2=rc, r3=real(z[3]), r4=real(z[4]))
     end
-    (maximum(abs(imag(z[k])) for k in 1:3) > 1e-12 * abs(real(z[1])) || real(z[2]) <= real(z[3])) && return nothing
+    if maximum(abs(imag(z[k])) for k in 1:3) > 1e-12 * abs(real(z[1]))
+        # near e = 0 and the separatrix three roots crowd together and the eigenvalues carry ~eps^(1/3) errors: polish them
+        # and call a root real when its nearest conjugate is itself (conjugate pairing, as KerrGeodesics does)
+        z = polished_roots(a, E, L, Q, z)
+        isreal_(i) = argmin(j -> abs(z[i] - conj(z[j])), 1:4) == i
+        all(isreal_, 1:3) || return nothing
+        z = sort(real.(z); rev=true)
+    end
+    real(z[2]) <= real(z[3]) && return nothing
     ra, rp = real(z[1]), real(z[2])
     (p=2ra * rp / (ra + rp), e=(ra - rp) / (ra + rp), r1=ra, r2=rp, r3=real(z[3]), r4=real(z[4]))
 end

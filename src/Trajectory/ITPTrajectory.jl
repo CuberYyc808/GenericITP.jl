@@ -26,8 +26,8 @@ end
 lambda_horizon(T::ITPTrajectory) = T.λLR + (T.geodesic.lambdaH - T.λKG)
 lambda_past(T::ITPTrajectory) = T.λpast
 constants(T::ITPTrajectory) = (E=T.E, Lz=T.L, Q=T.Q)
-landmarks(T::ITPTrajectory) = (reference=T.info["lambda_ref"], apocentres=T.info["apocentres"], taper_start=T.λtaper,
-                               light_ring=T.info["lambda_LR"], horizon=lambda_horizon(T))
+"Mino times where the source changes character (they become panel edges of the source nodes); apocentres are in T.info."
+landmarks(T::ITPTrajectory) = (reference=T.info["lambda_ref"], taper_start=T.λtaper, light_ring=T.λLR, horizon=lambda_horizon(T))
 
 function lambda_at_radius(T::ITPTrajectory, r)
     r <= T.rLRstate && return T.λLR + (lambda_at_radius(T.geodesic, r) - T.λKG)

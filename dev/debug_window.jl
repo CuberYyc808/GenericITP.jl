@@ -16,3 +16,11 @@ for f in (-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0)
     @printf("dE/Dm %+.2f: forward %.1f s (peri %s, end lambda %.2f r %.4f), backward %.1f s (peri %s, end lambda %.2f r %.4f)\n", f, t1,
             !isempty(F.pericentres), F.sol.t[end], F.sol.u[end][1], t2, !isempty(P.pericentres), P.sol.t[end], P.sol.u[end][1]); flush(stdout)
 end
+
+# the whole trajectory at mu = 1e-4, timed piece by piece
+t = @elapsed w = anchor_window(M, 0.0); @printf("window %.1f s: %s\n", t, w); flush(stdout)
+t = @elapsed T = itp_trajectory(0.9, 0.85, 1.0, mu, 0.5, 0.0; flux=flux, window=w, n_back=3); @printf("trajectory %.1f s, t_LR %.4f\n", t, T.info["t_LR_raw"]); flush(stdout)
+for nb in (16, 32)
+    t = @elapsed T = itp_trajectory(0.9, 0.85, 1.0, mu, 0.5, 0.0; flux=flux, window=w, n_back=nb)
+    C = cycle_fluxes(T); @printf("n_back %d: %.1f s, last cycle d %.3f dE %.1e\n", nb, t, C[end].d, C[end].dE_rel); flush(stdout)
+end

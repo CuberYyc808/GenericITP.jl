@@ -22,7 +22,7 @@ const INPUTS = ENV["PROD_INPUTS"]
     t0 = time()
     G = GP.plunge_waveform(po; window=gw,
         spec=GP.SpectrumConfig(omega_max=12.0, omega_min=1e-6, rtol=1e-12, rtol_glob=1e-13, max_evals=200000),
-        source=GP.SourceConfig(factor=2),
+        source=GP.SourceConfig(factor=2, phase_per_panel=32.0),
         conv=GP.ConvolutionConfig(ytab_tol=1e-13, stab_tol=1e-15, fallback_yopts=(method="Riccati", tol=1e-13)))
     t2 = time() - t0
     a, b = R.modes[1], G.modes[1]

@@ -7,7 +7,7 @@
 Base.@kwdef struct SourceConfig
     wband::Float64 = 6.0             # highest |omega| the panels resolve; raised to SpectrumConfig.omega_max if that is larger
     npan::Int = 24
-    phase_per_panel::Float64 = 16.0  # phase (at wband, mmax) per 24-point GL panel; 20 still gives 1e-15 (t18)
+    phase_per_panel::Float64 = 32.0  # phase (at wband, mmax) per 24-point GL panel before the factor; with factor 2 ~16 rad per panel, error ~1e-12 of the peak (2026-11-19 test, job 7265276)
     lambda_c_offset::Float64 = 0.05
     sigma_min::Float64 = -30.8
     ntab::Int = 4000

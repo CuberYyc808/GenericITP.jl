@@ -67,7 +67,6 @@ function FluxTable(file::AbstractString)
     T = TOML.parsefile(file)
     R = T["rates"]
     rate = (PPoly(R["ppoly"]["E"]), PPoly(R["ppoly"]["L"]), PPoly(R["ppoly"]["Q"]))
-    x = rate[1].x; n = length(x); h = x[n] - x[n-1]
     N = T["norms"]
     norm = (PPoly(N["ppoly"]["NE"]), PPoly(N["ppoly"]["NL"]), PPoly(N["ppoly"]["kR"]))
     seplaw = haskey(T, "sep_law") ? SepLaw(_t3(T["sep_law"]["Fu"]), _t3(T["sep_law"]["G"]), _t3(T["sep_law"]["c"])) : nothing
@@ -79,11 +78,18 @@ function FluxTable(file::AbstractString)
             (PPoly(P["dlnNE_de"]), PPoly(P["dlnNL_de"]), PPoly(P["dkR_de"])), (PPoly(P["dlnNE_dx"]), PPoly(P["dlnNL_dx"]), PPoly(P["dkR_dx"])))
     end
     FluxTable(Float64(T["a"]), abs(Float64(T["x0_table"])) == 1, T["separatrix_orbit"],
-        Float64.(T["separatrix"]["e"]), Float64.(T["separatrix"]["p_s"]),
-        rate, Float64(R["blend_D"]), x[1], x[n],
+        Float64.(T["separatrix"]["e"]), Float64.(T["separatrix"]["p_s"]), rate, Float64(R["blend_D"]),
+        norm, seplaw, normlaw, correction, String(file))
+end
+
+"Table from its parts; the end values and slopes of the rate splines are derived here."
+function FluxTable(a, equatorial, separatrix, eg, pg, rate::NTuple{3,PPoly}, blend, norm::NTuple{3,PPoly}, seplaw, normlaw,
+                   correction, file)
+    x = rate[1].x; n = length(x); h = x[n] - x[n-1]
+    FluxTable(a, equatorial, separatrix, eg, pg, rate, blend, x[1], x[n],
         ntuple(k -> rate[k].c[4, 1], 3), ntuple(k -> rate[k].c[3, 1], 3),
         ntuple(k -> rate[k](x[n]), 3), ntuple(k -> slope(rate[k], n - 1, h), 3),
-        norm, norm[1].x[1], norm[1].x[end], seplaw, normlaw, correction, String(file))
+        norm, norm[1].x[1], norm[1].x[end], seplaw, normlaw, correction, file)
 end
 
 "p_s(e), linear in the table's e grid."

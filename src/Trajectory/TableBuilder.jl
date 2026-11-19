@@ -1,0 +1,202 @@
+# Building a FluxTable for a new separatrix point (a, e_s, x_s), the Julia version of the Python export (pathnorm.py,
+# sepfix.py, export_path_tables.py of the inspiral-matching study).
+#
+#   1. GSN orbit-averaged fluxes F_k(d) on the fixed-e family (p_s(e_s) + d, e_s, x_s), k = E, L, Q (Cluster: minutes per node),
+#      and the flux F_u of the unstable spherical orbit at r_u (the whirl limit).
+#   2. Rates: not-a-knot cubic spline of F_k in ln d; below the first node F = F_u - G/(ln(1/d) + c), with G and c from
+#      value and slope continuity at the first node.
+#   3. The adiabatic path into (e_s, x_s): dC/dt = F(d(C)) backwards in time from d_min; as a curve C(d) it does not
+#      depend on mu.
+#   4. Norms on the path (torus averages, Eq. 25), their first-order dependence on (e, x) off the path, and the matching law
+#      N = N_u - G_N/(ln(1/d) + c_E) below d_min.
+
+"Cubic spline through (x, y) as a PPoly; left end :notaknot or a first derivative, right end :notaknot or :natural."
+function cubic_spline(x::Vector{Float64}, y::Vector{Float64}; left=:notaknot, right=:notaknot)
+    n = length(x); h = diff(x); A = zeros(n, n); b = zeros(n)            # unknowns: second derivatives M_i
+    for i in 2:n-1
+        A[i, i-1] = h[i-1]; A[i, i] = 2(h[i-1] + h[i]); A[i, i+1] = h[i]
+        b[i] = 6((y[i+1] - y[i]) / h[i] - (y[i] - y[i-1]) / h[i-1])
+    end
+    if left === :notaknot                                              # third derivative continuous at x_2
+        A[1, 1] = h[2]; A[1, 2] = -(h[1] + h[2]); A[1, 3] = h[1]
+    else                                                               # S'(x_1) = left
+        A[1, 1] = 2h[1]; A[1, 2] = h[1]; b[1] = 6((y[2] - y[1]) / h[1] - left)
+    end
+    if right === :notaknot
+        A[n, n-2] = h[n-1]; A[n, n-1] = -(h[n-2] + h[n-1]); A[n, n] = h[n-2]
+    else                                                               # natural: S''(x_n) = 0
+        A[n, n] = 1.0
+    end
+    M = A \ b
+    c = zeros(4, n - 1)
+    for i in 1:n-1
+        c[1, i] = (M[i+1] - M[i]) / (6h[i]); c[2, i] = M[i] / 2
+        c[3, i] = (y[i+1] - y[i]) / h[i] - h[i] * (2M[i] + M[i+1]) / 6; c[4, i] = y[i]
+    end
+    PPoly(copy(x), c)
+end
+
+"GSN orbit-averaged fluxes (infinity + horizon) of the geodesic (a, p, e, x): (F_E, F_L, F_Q) per unit mass ratio."
+function gsn_fluxes(a, p, e, x; tol=1e-6)
+    F = GSN.Teukolsky_pointparticle_flux(a, p, e, x; tol=tol)
+    (F.infinity_energy_flux + F.horizon_energy_flux, F.infinity_angular_momentum_flux + F.horizon_angular_momentum_flux,
+     F.infinity_carter_constant_flux + F.horizon_carter_constant_flux)
+end
+
+"""
+    torus_norms(tb, E, L, Q; n1=4096, n2=64) -> (N_E, N_L, k_R, p, e)
+
+Torus averages of the loss profiles, N = <s T_t>/<T_t>, and the radial-force constant k_R that makes the averaged Lz'
+of Eq. (24) equal to the table flux (Eq. 25), on the osculating orbit of (E, Lz, Q). Uniform grids in the radial phase
+psi (r = p/(1 + e cos psi)) and the polar phase chi, weighted by dlambda = dpsi dchi / (psi' chi').
+"""
+function torus_norms(tb::FluxTable, mu, E, L, Q; n1=4096, n2=64)
+    a = tb.a; o = osculating_orbit(a, E, L, Q); p, e, r3, r4 = o.p, o.e, o.r3, o.r4
+    A, bzp, bzm = polar_amplitude(a, E, L, Q)
+    χs = tb.equatorial ? [0.0] : [2pi * (j - 0.5) / n2 for j in 1:n2]
+    FE, FL, FQ = fluxes(tb, separatrix_distance(tb, o)); rE, rL, rQ = -mu * FE, -mu * FL, -mu * FQ
+    sw = 0.0; sTt = 0.0; sE_ = 0.0; sL_ = 0.0
+    rows = Tuple{Float64,Float64,Float64,Float64,Float64,Float64,Float64,Float64}[]
+    for i in 1:n1, χ in χs
+        ψ = 2pi * (i - 0.5) / n1
+        r = p / (1 + e * cos(ψ))
+        ψd = sqrt(max((1 - E^2) * (r - r3) * (r - r4), 0.0)) * (1 + e * cos(ψ)) / sqrt(1 - e^2)
+        ur = p * e * sin(ψ) / (1 + e * cos(ψ))^2 * ψd
+        z = A * sin(χ); χd = tb.equatorial ? 1.0 : sqrt(max(bzp - bzm * sin(χ)^2, 0.0))
+        uth = tb.equatorial ? 0.0 : -A * cos(χ) * χd / sqrt(1 - z^2)
+        Tt, Tp = dt_dphi(a, E, L, Q, r, 1 - z^2)
+        sE, sL = loss_profiles(r, ur, acos(z), uth, Tt, Tp)
+        w = 1 / (ψd * χd)
+        sw += w * Tt; sE_ += w * sE * Tt; sL_ += w * sL * Tt
+        push!(rows, (w, r, ur, Tt, sE, sL, 0.0, 0.0))
+    end
+    NE = sE_ / sw; NL = sL_ / sw
+    sp = 0.0; sr = 0.0                                  # averaged Lz' from the mass shell, and its radial-force part per unit k_R
+    for (w, r, ur, Tt, sE, sL) in rows
+        RE, RL, RQ = RC(a, E, L, Q, r)
+        dE = Tt * rE * sE / NE; dQ = tb.equatorial ? 0.0 : Tt * rQ * sL / NL
+        sp += w * (-(RE * dE + RQ * dQ) / RL); sr += w * (2ur * (rE * ur * Tt * sE / NE) / RL)
+    end
+    (NE=NE, NL=NL, kR=(rL * sw - sp) / sr, p=p, e=e)
+end
+
+"Constants (E, Lz, Q) of the geodesic (a, p, e, x) from KerrGeodesics."
+function constants_pex(a, p, e, x)
+    c = KG.kerr_geo_constants_of_motion(a, p, e, x)
+    (Float64(c["E"]), Float64(c["Lz"]), abs(x) == 1 ? 0.0 : Float64(c["Q"]))
+end
+
+"x of the orbit with constants (E, Lz, Q): sign(Lz) sqrt(1 - z_-)."
+inclination_x(a, E, L, Q) = sign(L) * sqrt(max(1 - polar_amplitude(a, E, L, Q)[1]^2, 0.0))
+
+"""
+    adiabatic_path(tb, d) -> Vector of (E, Lz, Q)
+
+Constants on the adiabatic path into the separatrix point of `tb` at the separatrix distances d (increasing, from the
+first one): dC/ds = F(d(C)) from C(p_s + d[1], e_s, x_s).
+"""
+function adiabatic_path(tb::FluxTable, d)
+    so = tb.separatrix; a = tb.a
+    C0 = collect(constants_pex(a, Float64(so["p_s"]) + d[1], Float64(so["e_s"]), Float64(so["x_s"])))
+    dist(C) = separatrix_distance(tb, osculating_orbit(a, C[1], C[2], C[3]))
+    rhs!(dC, C, p, s) = (F = fluxes(tb, dist(C)); dC[1] = F[1]; dC[2] = F[2]; dC[3] = tb.equatorial ? 0.0 : F[3]; nothing)
+    cb = DE.ContinuousCallback((C, s, i) -> dist(C) - d[end] * (1 + 1e-7), DE.terminate!)
+    sol = DE.solve(DE.ODEProblem(rhs!, C0, (0.0, 1e6)), DE.Vern9(); reltol=1e-12, abstol=1e-15, callback=cb)
+    path = Vector{Vector{Float64}}(undef, length(d)); path[1] = C0
+    for k in 2:length(d)
+        lo, hi = 0.0, sol.t[end]
+        for _ in 1:200
+            mid = (lo + hi) / 2; dist(sol(mid)) < d[k] ? (lo = mid) : (hi = mid)
+            hi - lo < 1e-13 * hi && break
+        end
+        path[k] = sol((lo + hi) / 2)
+    end
+    path
+end
+
+"""
+    build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4, dmax=0.3, nd=40, file="")
+
+FluxTable of the separatrix point (a, e_s, x_s) from GSN fluxes `F_nodes` (one (F_E, F_L, F_Q) per node of the fixed-e
+family at distances `d_nodes`) and the flux `F_u` of the unstable spherical orbit (see `gsn_fluxes`). `mu` enters only
+the radial-force constant k_R, which is independent of it at linear order.
+"""
+function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4, dmax=0.3, nd=40, file="")
+    eq = abs(x_s) == 1
+    ps = KG.kerr_geo_separatrix(a, e_s, x_s); Es, Ls, Qs = constants_pex(a, ps, e_s, x_s)
+    sep = Dict{String,Any}("e_s" => e_s, "x_s" => x_s, "p_s" => ps, "E_s" => Es, "L_s" => Ls, "Q_s" => Qs)
+    eg = collect(range(max(e_s - 0.05, 0.0), e_s + 0.1; length=61)); pg = [KG.kerr_geo_separatrix(a, e, x_s) for e in eg]
+    # rates and the separatrix law
+    xr = log.(Float64.(d_nodes)); rate = ntuple(k -> cubic_spline(xr, Float64[F[k] for F in F_nodes]), 3)
+    Lj = -xr[1]; G = zeros(3); c = zeros(3)
+    for k in 1:3
+        F_u[k] == 0 && continue
+        Fj = rate[k].c[4, 1]; sj = rate[k].c[3, 1]                     # value and slope dF/dln d at the first node
+        G[k] = (F_u[k] - Fj)^2 / (-sj); c[k] = G[k] / (F_u[k] - Fj) - Lj
+    end
+    seplaw = SepLaw(Tuple(Float64.(F_u)), Tuple(G), Tuple(c))
+    flat = ntuple(k -> PPoly([log(dmin), log(dmax)], reshape([0.0, 0.0, 0.0, 1.0], 4, 1)), 3)   # norms 1 while the path is built
+    tb0 = FluxTable(a, eq, sep, eg, pg, rate, 0.05, flat, seplaw, nothing, nothing, file)
+    # norms on the path
+    dd = exp.(range(log(dmin), log(dmax); length=nd)); ld = log.(dd)
+    path = adiabatic_path(tb0, dd)
+    tn = [torus_norms(tb0, mu, C...) for C in path]
+    ep = [z.e for z in tn]; xp = [eq ? 1.0 : inclination_x(a, C...) for C in path]
+    # first-order dependence on e (fixed d, p moving with p_s(e)) and x (fixed p, e)
+    lnN(p, e, x) = (z = torus_norms(tb0, mu, constants_pex(a, p, e, x)...); (log(z.NE), log(z.NL), z.kR))
+    ce = NTuple{3,Float64}[]; cx = NTuple{3,Float64}[]
+    for k in 1:nd
+        d, p, e, x = dd[k], tn[k].p, ep[k], xp[k]
+        he = min(1e-3, e / 2)
+        up = lnN(KG.kerr_geo_separatrix(a, e + he, x_s) + d, e + he, x); dn = lnN(KG.kerr_geo_separatrix(a, e - he, x_s) + d, e - he, x)
+        push!(ce, ntuple(j -> (up[j] - dn[j]) / 2he, 3))
+        if eq
+            push!(cx, (0.0, 0.0, 0.0))
+        else
+            hx = 1e-5; up = lnN(p, e, x + hx); dn = lnN(p, e, x - hx)
+            push!(cx, ntuple(j -> (up[j] - dn[j]) / 2hx, 3))
+        end
+    end
+    corr = NormCorrection(log(3e-4), log(2e-3), cubic_spline(ld, ep), cubic_spline(ld, xp),
+        ntuple(j -> cubic_spline(ld, [v[j] for v in ce]), 3), ntuple(j -> cubic_spline(ld, [v[j] for v in cx]), 3))
+    # matching law of the norms below d_min: shape on the unstable orbit at r_u
+    _, ru = separatrix_energy(a, Ls, Qs, ps / (1 + e_s), Es)
+    A, bzp, bzm = polar_amplitude(a, Es, Ls, Qs)
+    if eq
+        Tt, Tp = dt_dphi(a, Es, Ls, Qs, ru, 1.0); Nu = loss_profiles(ru, 0.0, pi / 2, 0.0, Tt, Tp)
+    else
+        sw = 0.0; s1 = 0.0; s2 = 0.0
+        for j in 1:4096
+            χ = 2pi * (j - 0.5) / 4096; z = A * sin(χ); χd = sqrt(max(bzp - bzm * sin(χ)^2, 0.0))
+            Tt, Tp = dt_dphi(a, Es, Ls, Qs, ru, 1 - z^2)
+            sE, sL = loss_profiles(ru, 0.0, acos(z), -A * cos(χ) * χd / sqrt(1 - z^2), Tt, Tp); w = Tt / χd
+            sw += w; s1 += w * sE; s2 += w * sL
+        end
+        Nu = (s1 / sw, s2 / sw)
+    end
+    L1 = -ld[1]; cN = c[1]
+    GN = ((Nu[1] - tn[1].NE) * (L1 + cN), (Nu[2] - tn[1].NL) * (L1 + cN))
+    normlaw = NormLaw(Tuple(Float64.(Nu)), GN, (cN, cN))
+    norm = (cubic_spline(ld, [z.NE for z in tn]; left=-GN[1] / (L1 + cN)^2, right=:natural),
+            cubic_spline(ld, [z.NL for z in tn]; left=-GN[2] / (L1 + cN)^2, right=:natural),
+            cubic_spline(ld, [z.kR for z in tn]; left=0.0, right=:natural))
+    FluxTable(a, eq, sep, eg, pg, rate, 0.05, norm, seplaw, normlaw, corr, file)
+end
+
+_pp_dict(p::PPoly) = Dict("x" => p.x, "c" => [p.c[k, :] for k in 1:4])
+
+"Write a FluxTable in the TOML layout that `FluxTable(file)` reads."
+function write_flux_table(file, tb::FluxTable)
+    D = Dict{String,Any}("a" => tb.a, "x0_table" => Float64(tb.separatrix["x_s"]),
+        "rates" => Dict("blend_D" => tb.blend, "ppoly" => Dict("E" => _pp_dict(tb.rate[1]), "L" => _pp_dict(tb.rate[2]), "Q" => _pp_dict(tb.rate[3]))),
+        "norms" => Dict("ppoly" => Dict("NE" => _pp_dict(tb.norm[1]), "NL" => _pp_dict(tb.norm[2]), "kR" => _pp_dict(tb.norm[3]))),
+        "separatrix" => Dict("e" => tb.eg, "p_s" => tb.pg), "separatrix_orbit" => tb.separatrix)
+    L = tb.seplaw; L === nothing || (D["sep_law"] = Dict("Fu" => collect(L.Fu), "G" => collect(L.G), "c" => collect(L.c), "d_join" => exp(tb.x1)))
+    N = tb.normlaw; N === nothing || (D["norm_law"] = Dict("Nu" => collect(N.Nu), "G" => collect(N.G), "c" => collect(N.c), "d_join" => exp(tb.nx1)))
+    C = tb.correction
+    C === nothing || (D["norm_correction"] = Dict("dlo" => exp(C.xlo), "dhi" => exp(C.xhi), "ppoly" => Dict(
+        "e_path" => _pp_dict(C.epath), "x_path" => _pp_dict(C.xpath), "dlnNE_de" => _pp_dict(C.ce[1]), "dlnNL_de" => _pp_dict(C.ce[2]),
+        "dkR_de" => _pp_dict(C.ce[3]), "dlnNE_dx" => _pp_dict(C.cx[1]), "dlnNL_dx" => _pp_dict(C.cx[2]), "dkR_dx" => _pp_dict(C.cx[3]))))
+    open(io -> TOML.print(io, D), file, "w")
+    file
+end

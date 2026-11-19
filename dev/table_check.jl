@@ -6,7 +6,13 @@ const DATA = joinpath(@__DIR__, "..", "test", "data")
 for (case, x, χ) in (("ecc", 1.0, 0.0), ("gen", 0.50184248, pi / 2))
     P = FluxTable(joinpath(DATA, "tables_$case.toml"))
     d = exp.(P.rate[1].x); Fn = [(P.rate[1](log(di)), P.rate[2](log(di)), P.rate[3](log(di))) for di in d]
-    t = @elapsed J = build_flux_table(0.9, 0.85, x, d, Fn, collect(P.seplaw.Fu))
+    t = @elapsed J = build_flux_table(0.9, 0.85, x, d, Fn, collect(P.seplaw.Fu); separatrix=P.separatrix, eg=P.eg, pg=P.pg,
+                                      G_sep=collect(P.seplaw.G))
+    R = G.TOML.parsefile(joinpath(DATA, "tables_$case.toml"))["norms"]
+    for (k, key) in enumerate(("NE", "NL", "kR_over_unit"))
+        v = Float64.(R[key]); ln = log.(Float64.(R["d"]))
+        println("  ", key, " node rel diffs: ", [round(J.norm[k](ln[i]) / v[i] - 1; sigdigits=2) for i in 1:4:length(v)])
+    end
     @printf("%s: built in %.1f s\n", case, t)
     ld = P.norm[1].x
     for (k, n) in enumerate(("N_E", "N_L", "k_R"))

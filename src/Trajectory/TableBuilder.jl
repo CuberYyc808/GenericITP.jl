@@ -97,7 +97,7 @@ first one): dC/ds = F(d(C)) from C(p_s + d[1], e_s, x_s).
 """
 function adiabatic_path(tb::FluxTable, d)
     so = tb.separatrix; a = tb.a
-    C0 = collect(constants_pex(a, Float64(so["p_s"]) + d[1], Float64(so["e_s"]), Float64(so["x_s"])))
+    C0 = collect(constants_pex(a, separatrix_p(tb, Float64(so["e_s"])) + d[1], Float64(so["e_s"]), Float64(so["x_s"])))
     dist(C) = separatrix_distance(tb, osculating_orbit(a, C[1], C[2], C[3]))
     rhs!(dC, C, p, s) = (F = fluxes(tb, dist(C)); dC[1] = F[1]; dC[2] = F[2]; dC[3] = tb.equatorial ? 0.0 : F[3]; nothing)
     cb = DE.ContinuousCallback((C, s, i) -> dist(C) - d[end] * (1 + 1e-7), DE.terminate!)
@@ -121,18 +121,25 @@ FluxTable of the separatrix point (a, e_s, x_s) from GSN fluxes `F_nodes` (one (
 family at distances `d_nodes`) and the flux `F_u` of the unstable spherical orbit (see `gsn_fluxes`). `mu` enters only
 the radial-force constant k_R, which is independent of it at linear order.
 """
-function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4, dmax=0.3, nd=40, file="")
+function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4, dmax=0.3, nd=40, file="",
+                          separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing)
     eq = abs(x_s) == 1
-    ps = KG.kerr_geo_separatrix(a, e_s, x_s); Es, Ls, Qs = constants_pex(a, ps, e_s, x_s)
-    sep = Dict{String,Any}("e_s" => e_s, "x_s" => x_s, "p_s" => ps, "E_s" => Es, "L_s" => Ls, "Q_s" => Qs)
-    eg = collect(range(max(e_s - 0.05, 0.0), e_s + 0.1; length=61)); pg = [KG.kerr_geo_separatrix(a, e, x_s) for e in eg]
+    if separatrix === nothing
+        ps = KG.kerr_geo_separatrix(a, e_s, x_s); Es, Ls, Qs = constants_pex(a, ps, e_s, x_s)
+        sep = Dict{String,Any}("e_s" => e_s, "x_s" => x_s, "p_s" => ps, "E_s" => Es, "L_s" => Ls, "Q_s" => Qs)
+    else                                       # reproduce an existing table: its separatrix constants and p_s(e) grid
+        sep = separatrix; ps, Es, Ls, Qs = (Float64(sep[k]) for k in ("p_s", "E_s", "L_s", "Q_s"))
+    end
+    if eg === nothing
+        eg = collect(range(max(e_s - 0.05, 0.0), e_s + 0.1; length=61)); pg = [KG.kerr_geo_separatrix(a, e, x_s) for e in eg]
+    end
     # rates and the separatrix law
     xr = log.(Float64.(d_nodes)); rate = ntuple(k -> cubic_spline(xr, Float64[F[k] for F in F_nodes]), 3)
     Lj = -xr[1]; G = zeros(3); c = zeros(3)
     for k in 1:3
         F_u[k] == 0 && continue
         Fj = rate[k].c[4, 1]; sj = rate[k].c[3, 1]                     # value and slope dF/dln d at the first node
-        G[k] = (F_u[k] - Fj)^2 / (-sj); c[k] = G[k] / (F_u[k] - Fj) - Lj
+        G[k] = G_sep === nothing ? (F_u[k] - Fj)^2 / (-sj) : G_sep[k]; c[k] = G[k] / (F_u[k] - Fj) - Lj
     end
     seplaw = SepLaw(Tuple(Float64.(F_u)), Tuple(G), Tuple(c))
     flat = ntuple(k -> PPoly([log(dmin), log(dmax)], reshape([0.0, 0.0, 0.0, 1.0], 4, 1)), 3)   # norms 1 while the path is built

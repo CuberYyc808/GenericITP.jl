@@ -5,7 +5,7 @@ using GenericITP, Printf
 import GenericITP as G
 es, x, out = parse(Float64, ARGS[1]), parse(Float64, ARGS[2]), ARGS[3]; mkpath(out)
 a = 0.9; mu = 1e-5; tag = @sprintf("a0.9_e%.0e_x%.2f", es, x)
-file = joinpath(out, "tables_$tag.toml")
+file = joinpath(out, "tables_$(tag)$(get(ENV, "SMALL_E_KR", "1") == "1" ? "" : "_kR0").toml")
 if isfile(file)
     tb = FluxTable(file)
 else
@@ -25,7 +25,8 @@ else
         open(io -> G.TOML.print(io, Dict("d" => d, "F" => [collect(F) for F in Fn], "Fu" => collect(Fu))), ffile, "w")
     end
     Fu = abs(x) == 1 ? (Fu[1], Fu[2], 0.0) : Fu
-    t = @elapsed tb = build_flux_table(a, es, x, d, Fn, collect(Fu); mu=mu, file=file); @printf("table built in %.0f s\n", t)
+    kr = get(ENV, "SMALL_E_KR", "1") == "1"
+    t = @elapsed tb = build_flux_table(a, es, x, d, Fn, collect(Fu); mu=mu, file=file, radial_force=kr); @printf("table built in %.0f s (radial force %s)\n", t, kr)
     write_flux_table(file, tb)
 end
 χ = abs(x) == 1 ? 0.0 : pi / 2

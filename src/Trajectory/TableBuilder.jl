@@ -105,11 +105,18 @@ function adiabatic_path(tb::FluxTable, dmin, dmax, nd)
     cb = DE.CallbackSet(DE.ContinuousCallback((C, s, i) -> dist(C) - dmax * (1 + 1e-7), DE.terminate!),
                         DE.ContinuousCallback((C, s, i) -> ecc(C) - 1e-6, nothing, DE.terminate!))
     sol = DE.solve(DE.ODEProblem(rhs!, C0, (0.0, 1e6)), DE.Vern9(); reltol=1e-12, abstol=1e-15, callback=cb)
-    dend = min(dmax, dist(sol.u[end]) * (1 - 1e-9))
+    ok(s) = (C = sol(s); ecc(C) > 2e-6 && dist(C) > 0)
+    send = sol.t[end]
+    if !ok(send)                              # the last valid point: bisect back from the end
+        lo, hi = 0.0, send
+        for _ in 1:100; mid = (lo + hi) / 2; ok(mid) ? (lo = mid) : (hi = mid); end
+        send = lo
+    end
+    dend = min(dmax, dist(sol(send)) * 0.999)
     d = exp.(range(log(dmin), log(dend); length=nd))
     path = Vector{Vector{Float64}}(undef, nd); path[1] = C0
     for k in 2:nd
-        lo, hi = 0.0, sol.t[end]
+        lo, hi = 0.0, send
         for _ in 1:200
             mid = (lo + hi) / 2; dist(sol(mid)) < d[k] ? (lo = mid) : (hi = mid)
             hi - lo < 1e-13 * hi && break
@@ -124,10 +131,12 @@ end
 
 FluxTable of the separatrix point (a, e_s, x_s) from GSN fluxes `F_nodes` (one (F_E, F_L, F_Q) per node of the fixed-e
 family at distances `d_nodes`) and the flux `F_u` of the unstable spherical orbit (see `gsn_fluxes`). `mu` enters only
-the radial-force constant k_R, which is independent of it at linear order.
+the radial-force constant k_R, which is independent of it at linear order. k_R grows like 1/e^2 as e -> 0 (the radial
+force is the only freedom left to fix <Lz'> and it acts through u_r^2 ~ e^2); `radial_force=false` sets it to zero, so
+that Lz' follows from the mass shell alone, as on the e = 0 branch.
 """
 function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4, dmax=0.3, nd=40, file="",
-                          separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing)
+                          separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing, radial_force=true)
     eq = abs(x_s) == 1
     if separatrix === nothing
         ps = KG.kerr_geo_separatrix(a, e_s, x_s); Es, Ls, Qs = constants_pex(a, ps, e_s, x_s)
@@ -196,7 +205,7 @@ function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4
     normlaw = NormLaw(Tuple(Float64.(Nu)), GN, (cN, cN))
     norm = (cubic_spline(ld, [z.NE for z in tn]; left=-GN[1] / (L1 + cN)^2, right=:natural),
             cubic_spline(ld, [z.NL for z in tn]; left=-GN[2] / (L1 + cN)^2, right=:natural),
-            cubic_spline(ld, [z.kR for z in tn]; left=0.0, right=:natural))
+            cubic_spline(ld, radial_force ? [z.kR for z in tn] : zeros(nd); left=0.0, right=:natural))
     FluxTable(a, eq, sep, eg, pg, rate, 0.05, norm, seplaw, normlaw, corr, file)
 end
 

@@ -11,6 +11,7 @@ const DATA = joinpath(@__DIR__, "data")
 const INPUTS = ENV["PROD_INPUTS"]
 
 cases = [("ecc", 0.85, 1.0, 0.0, 0.5), ("gen", 0.85, 0.50184248, pi / 2, 0.5)]
+isempty(ARGS) || filter!(c -> c[1] in ARGS, cases)    # one case per process: julia regression_production.jl ecc
 for (case, e, x, χ, U) in cases
     @testset "$case trajectory" begin
         P = anchor_trajectory(case; U=U, eta=1e-5, n_back=3, inputs=INPUTS, calib=:pinned, chi_a=χ)

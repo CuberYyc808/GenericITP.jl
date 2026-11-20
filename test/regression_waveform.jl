@@ -8,7 +8,9 @@ include(joinpath(ENV["PROD_CODE"], "anchor_traj.jl"))
 import GenericPlunge as GP
 const INPUTS = ENV["PROD_INPUTS"]
 
-@testset "full waveform, eccentric" begin
+run(part) = isempty(ARGS) || part in ARGS        # one part per process: julia regression_waveform.jl waveform | isso
+
+run("waveform") && @testset "full waveform, eccentric" begin
     P = anchor_trajectory("ecc"; U=0.5, eta=1e-5, n_back=3, inputs=INPUTS, calib=:pinned)
     flux = FluxTable(joinpath(INPUTS, "anchor", "tables_ecc.toml"))
     T = itp_trajectory(0.9, 0.85, 1.0, 1e-5, 0.5, 0.0; flux=flux,
@@ -42,7 +44,7 @@ const INPUTS = ENV["PROD_INPUTS"]
     @printf("|h| at u_LR + 500: %.3e\n", abs(a.waveform.h[i]))
 end
 
-@testset "ISSO trajectory" begin
+run("isso") && @testset "ISSO trajectory" begin
     P = anchor_trajectory("isso"; eta=1e-5, n_back=3, inputs=INPUTS)
     T = isso_trajectory(0.9, 0.5, 1e-5, pi / 2)
     @printf("isso: t_LR %.12f vs %.12f, phi_LR %.12f vs %.12f, lambda_ref %.10f vs %.10f, %.1f turns before the ISSO crossing\n",

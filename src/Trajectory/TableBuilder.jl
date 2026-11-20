@@ -37,8 +37,8 @@ function cubic_spline(x::Vector{Float64}, y::Vector{Float64}; left=:notaknot, ri
 end
 
 "GSN orbit-averaged fluxes (infinity + horizon) of the geodesic (a, p, e, x): (F_E, F_L, F_Q) per unit mass ratio."
-function gsn_fluxes(a, p, e, x; tol=1e-6)
-    F = GSN.Teukolsky_pointparticle_flux(a, p, e, x; tol=tol)
+function gsn_fluxes(a, p, e, x; tol=1e-6, kw...)
+    F = GSN.Teukolsky_pointparticle_flux(a, p, e, x; tol=tol, kw...)
     (F.infinity_energy_flux + F.horizon_energy_flux, F.infinity_angular_momentum_flux + F.horizon_angular_momentum_flux,
      F.infinity_carter_constant_flux + F.horizon_carter_constant_flux)
 end

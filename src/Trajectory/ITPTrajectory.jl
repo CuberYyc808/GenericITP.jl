@@ -106,13 +106,6 @@ function trajectory_from_apocentre(M::ITPModel, y0; n_back::Integer=3)
     T
 end
 
-"""
-    itp_trajectory(a, e, x, mu, U_a, chi_a; flux, n_back=3, window=nothing)
-
-ITP trajectory of the six parameters (Sec. II D). `flux` is the `FluxTable` of the separatrix point (a, e, x), which also
-fixes the separatrix constants, or a `FluxTable2D` (a grid in e, one model for every e). `window` is the anchor window (`read_window(file)` or a NamedTuple (Dm, dE_minus,
-dE_plus)); `nothing` bisects it (`anchor_window`). The backward leg runs through `n_back` earlier apocentres.
-"""
 "Separatrix constants (E_s, L_s, Q_s, p_s) of (a, e, x): those stored in a one-point table, KerrGeodesics for a grid."
 function separatrix_constants(flux::FluxTable, a, e, x)
     so = flux.separatrix
@@ -124,6 +117,13 @@ function separatrix_constants(flux::FluxTable2D, a, e, x)
     (constants_pex(a, ps, e, x)..., ps)
 end
 
+"""
+    itp_trajectory(a, e, x, mu, U_a, chi_a; flux, n_back=3, window=nothing)
+
+ITP trajectory of the six parameters (Sec. II D). `flux` is the `FluxTable` of the separatrix point (a, e, x), which also
+fixes the separatrix constants, or a `FluxTable2D` (a grid in e, one model for every e). `window` is the anchor window (`read_window(file)` or a NamedTuple (Dm, dE_minus,
+dE_plus)); `nothing` bisects it (`anchor_window`). The backward leg runs through `n_back` earlier apocentres.
+"""
 function itp_trajectory(a, e, x, mu, U_a, chi_a; flux, n_back::Integer=3, window=nothing)
     Es, Ls, Qs, ps = separatrix_constants(flux, a, e, x)
     _, ru = separatrix_energy(a, Ls, Qs, ps / (1 + e), Es)

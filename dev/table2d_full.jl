@@ -6,7 +6,7 @@ import GenericITP as G
 x, out = parse(Float64, ARGS[1]), ARGS[2]; a = 0.9; mu = 1e-5; χ = abs(x) == 1 ? 0.0 : pi / 2
 onept(e) = FluxTable(joinpath(out, "small_e", @sprintf("tables_a0.9_e%.0e_x%.2f.toml", e, x)))
 nodes = [1e-2, 3e-2, 5e-2, 1e-1, 2e-1, 3e-1, 5e-1, 7e-1]
-abs(x) == 1 || push!(nodes, 0.85)
+abs(x) == 1 || isfile(joinpath(out, "small_e", @sprintf("tables_a0.9_e%.0e_x%.2f.toml", 0.85, x))) && push!(nodes, 0.85)
 tabs = [FluxTable(joinpath(out, "unified", @sprintf("tables_a0.9_e0_x%.2f.toml", x))); onept.(nodes)]
 abs(x) == 1 && push!(tabs, FluxTable(joinpath(@__DIR__, "..", "test", "data", "tables_ecc.toml")))
 tb2 = FluxTable2D(tabs); println("grid nodes e_s = ", tb2.es)

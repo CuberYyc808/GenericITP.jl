@@ -98,6 +98,15 @@ function circular_norms(a, equatorial, r, E, L, Q; n2=4096)
     (NE=s1 / sw, NL=s2 / sw, kR=0.0, p=r, e=0.0)
 end
 
+"First-order x dependence of the circular norms at fixed radius (the e correction vanishes: N is even in e)."
+function circular_x_correction(a, x_s, ps, dd, ld; hx=1e-5)
+    lnN(r, x) = (z = circular_norms(a, false, r, constants_pex(a, r, 0.0, x)...); (log(z.NE), log(z.NL), 0.0))
+    cx = [(up = lnN(ps + d, x_s + hx); dn = lnN(ps + d, x_s - hx); ntuple(j -> (up[j] - dn[j]) / 2hx, 3)) for d in dd]
+    zero_ = cubic_spline(ld, zeros(length(dd)))
+    NormCorrection(log(3e-4), log(2e-3), zero_, cubic_spline(ld, fill(Float64(x_s), length(dd))), (zero_, zero_, zero_),
+                   ntuple(j -> cubic_spline(ld, [v[j] for v in cx]), 3))
+end
+
 "Constants (E, Lz, Q) of the geodesic (a, p, e, x) from KerrGeodesics."
 function constants_pex(a, p, e, x)
     c = KG.kerr_geo_constants_of_motion(a, p, e, x)
@@ -214,9 +223,9 @@ function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4
     tb0 = FluxTable(a, eq, sep, eg, pg, rate, 0.05, flat, seplaw, nothing, nothing, file)
     # norms on the path
     dd, path = adiabatic_path(tb0, dmin, dmax, nd); ld = log.(dd)
-    if e_s == 0                                 # circular family: polar averages, no (e, x) correction (N is even in e)
+    if e_s == 0                                 # circular family: polar averages; N is even in e, so only the x correction
         tn = [circular_norms(a, eq, ps + dd[k], path[k]...) for k in 1:nd]
-        corr = nothing
+        corr = eq ? nothing : circular_x_correction(a, x_s, ps, dd, ld)
     else
         tn = [torus_norms(tb0, mu, C...) for C in path]
         corr = norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force)

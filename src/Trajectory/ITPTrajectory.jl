@@ -125,6 +125,7 @@ fixes the separatrix constants, or a `FluxTable2D` (a grid in e, one model for e
 dE_plus)); `nothing` bisects it (`anchor_window`). The backward leg runs through `n_back` earlier apocentres.
 """
 function itp_trajectory(a, e, x, mu, U_a, chi_a; flux, n_back::Integer=3, window=nothing)
+    flux isa FluxTable2D && (flux = with_unbound_e(flux, e))
     Es, Ls, Qs, ps = separatrix_constants(flux, a, e, x)
     _, ru = separatrix_energy(a, Ls, Qs, ps / (1 + e), Es)
     rLR = photon_ring_radius(a, Ls, Qs)

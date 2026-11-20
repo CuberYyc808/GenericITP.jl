@@ -18,6 +18,7 @@ struct FluxTable2D
     eg::Vector{Float64}; pg::Vector{Float64}    # p_s(e) for d = p - p_s(e)
     kR_tables::Vector{Int}            # tables that enter k_R
     e1::Float64; e2::Float64          # k_R switched on between e1 and e2
+    e_unbound::Float64                # e used where the osculating orbit is not bound (past the separatrix)
 end
 
 """
@@ -29,8 +30,11 @@ function FluxTable2D(tables::Vector{FluxTable}; e1=0.02, e2=0.05, e_kR=0.03)
     t = sort(tables; by=tb -> Float64(tb.separatrix["e_s"]))
     es = [Float64(tb.separatrix["e_s"]) for tb in t]; x = Float64(t[1].separatrix["x_s"]); a = t[1].a
     eg = collect(range(0.0, 0.95; length=381)); pg = [KG.kerr_geo_separatrix(a, e, x) for e in eg]
-    FluxTable2D(a, t[1].equatorial, x, t, es, eg, pg, findall(>=(e_kR), es), e1, e2)
+    FluxTable2D(a, t[1].equatorial, x, t, es, eg, pg, findall(>=(e_kR), es), e1, e2, 0.0)
 end
+
+"The same grid with the eccentricity used past the separatrix set to e (that of the trajectory's separatrix point)."
+with_unbound_e(tb::FluxTable2D, e) = FluxTable2D(tb.a, tb.equatorial, tb.x_s, tb.tables, tb.es, tb.eg, tb.pg, tb.kR_tables, tb.e1, tb.e2, Float64(e))
 
 function separatrix_p(tb::FluxTable2D, e)
     i = clamp(searchsortedlast(tb.eg, e), 1, length(tb.eg) - 1)
@@ -58,14 +62,16 @@ function hermite(x::AbstractVector, y::AbstractVector, t)
 end
 
 function fluxes(tb::FluxTable2D, d, o)
-    s = o === nothing ? 0.0 : o.e^2
+    s = (o === nothing ? tb.e_unbound : o.e)^2
     F = [fluxes(t, d) for t in tb.tables]; S = tb.es .^ 2
     ntuple(k -> hermite(S, [f[k] for f in F], s), 3)
 end
 fluxes(tb::FluxTable2D, d) = fluxes(tb, d, nothing)
+# Past the separatrix (no bound osculating orbit) the one-point tables give the whirl-orbit values F_u, N_u of their own
+# separatrix point; the grid takes them at the eccentricity of the trajectory's separatrix point, e_unbound.
 
 function norms(tb::FluxTable2D, d, o, A, L)
-    e = o === nothing ? 0.0 : o.e
+    e = o === nothing ? tb.e_unbound : o.e
     x = d > 0 ? log(d) : -Inf
     ep = [t.correction === nothing ? Float64(t.separatrix["e_s"]) : t.correction.epath(clamp(x, t.nx1, t.nxN)) for t in tb.tables]
     N = [norms(t, d, (e=ep[i],), A, L) for (i, t) in enumerate(tb.tables)]      # own x correction, no e correction

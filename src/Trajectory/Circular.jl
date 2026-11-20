@@ -168,6 +168,7 @@ function isso_trajectory(a, x, mu, chi_a; e=0.0, phase=0.0, isso::ISSOData=isso_
     rLR = photon_ring_radius(a, I.L, I.Q)
     C = CircularModel(a, Float64(mu), eq, I.kE, I.kL, I.kQ, I.rI, rLR, (I.rI + rLR) / 2, horizons(a)[1])
     # with a table: the forced geodesic of the eccentric branch (fluxes F(d), loss profiles, norms; the table has k_R = 0)
+    flux isa FluxTable2D && (flux = with_unbound_e(flux, e))
     M = flux === nothing ? C : ITPModel(a, Float64(mu), flux, eq, I.rI, rLR, (I.rI + rLR) / 2, horizons(a)[1], I.E, I.L, I.Q)
     st = circular_start(I, C; L0=L0); y0 = copy(st.y0)
     A = e * st.y0[1]                                # epicycle amplitude: eccentricity e of the start state

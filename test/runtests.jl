@@ -5,6 +5,20 @@ const DATA = joinpath(@__DIR__, "data")
 
 @testset "GenericITP" begin
 
+@testset "publication flux table against its validation points" begin
+    S = SeparatrixFluxes()
+    lines = filter(l -> !startswith(l, '#') && !startswith(l, "label"), readlines(joinpath(DATA, "separatrix_validation.csv")))
+    err = map(lines) do l
+        f = split(l, ','); a, x, e, d = parse.(Float64, f[2:5])
+        abs(separatrix_fluxes(S, a, e, x, d)[1] / parse(Float64, f[6]) - 1)
+    end
+    sort!(err)
+    @test err[200] < 3e-5                                   # median 1.9e-5 (PRODUCTION_PLAN.md)
+    @test err[360] < 2e-4                                   # 90% quantile 1.0e-4
+    Sl = FluxSlice(S, 0.9, 0.5)                             # per-(a, x) slice: same values to the interpolation error
+    @test fluxes(Sl, 0.01, 0.3)[1] ≈ separatrix_fluxes(S, 0.9, 0.3, 0.5, 0.01)[1] rtol = 1e-5
+end
+
 @testset "Kerr potentials against KerrGeodesics" begin
     a, p, e, x = 0.9, 6.0, 0.5, 0.5
     c = KG.kerr_geo_constants_of_motion(a, p, e, x); E, L, Q = c["E"], c["Lz"], c["Q"]

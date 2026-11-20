@@ -35,7 +35,10 @@ for U in (0.1, 0.5, 0.9)
     flush(stdout)
     U == 0.5 || continue
     # (2,2) waveforms
-    wf(T) = (R = itp_waveform(T; modes=[(2, 2)]); R.modes[1].waveform, R.times.u_LR)
+    function wf(T)
+        R = itp_waveform(T; modes=[(2, 2)])
+        (R.modes[1].waveform, R.times.u_LR)
+    end
     (hA, uLR), (hS, _), (hd, _) = wf(TA), wf(TS), wf(trajectory_from_apocentre(TA.model, shifted(y0, 1e-6)))
     lin(W, u) = (k = clamp(searchsortedlast(W.u, u), 1, length(W.u) - 1); f = (u - W.u[k]) / (W.u[k+1] - W.u[k]); (1 - f) * W.h[k] + f * W.h[k+1])
     us = collect(uLR - 300:0.25:uLR + 100)

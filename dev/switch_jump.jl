@@ -1,7 +1,7 @@
 # Size of the jump at the branch switch (Cluster). From the SAME apocentre state (eccentric branch, e_s = 0.05, U_a), integrate
 # with the eccentric-branch model (table e_s = 0.05, with k_R) and with the small-e model (table e_s = 0, k_R = 0): the
 # difference is the jump. As a reference, the same model from an apocentre state whose eccentricity is changed by de.
-# (2,2) waveforms for U_a = 0.5: phase difference at fixed retarded time (common origin: v = 0 on the horizon), amplitude
+# (2,2) waveforms for U_a = 0.1: phase difference at fixed retarded time (common origin: v = 0 on the horizon), amplitude
 # difference and mismatch.   julia --project=<Fig. 1 env> dev/switch_jump.jl <x> <outdir>
 using GenericITP, Printf
 import GenericITP as G
@@ -22,24 +22,26 @@ unwrap(p) = (q = copy(p); for k in 2:length(q); q[k] = q[k-1] + mod(q[k] - q[k-1
 w = nothing
 for U in (0.1, 0.5, 0.9)
     TA = itp_trajectory(a, 0.05, x, mu, U, χ; flux=FA, window=w); global w = (Dm=TA.info["Dm"], dE_minus=TA.info["dE_minus"], dE_plus=TA.info["dE_plus"])
-    y0 = TA.forward(0.0); e0 = G.osculating_orbit(a, y0[6], y0[7], y0[8]).e
+    y0 = TA.forward(0.0); o0 = G.osculating_orbit(a, y0[6], y0[7], y0[8])
     TS = trajectory_from_apocentre(MS, y0)
     A, S = row(TA), row(TS)
-    @printf("x %.1f U %.1f (anchor e %.6f): switch jump  dt_LR %+.4e  dphi_LR %+.4e  dE_LR %+.3e  dL_LR %+.3e\n", x, U, e0,
-            S[1] - A[1], S[2] - A[2], S[3] - A[3], S[4] - A[4])
+    @printf("x %.1f U %.1f (anchor e %s, %s): switch jump  dt_LR %+.4e  dphi_LR %+.4e  dE_LR %+.3e  dL_LR %+.3e\n", x, U,
+            o0 === nothing ? "-" : @sprintf("%.6f", o0.e), TA.info["crossing"].root_class, S[1] - A[1], S[2] - A[2], S[3] - A[3], S[4] - A[4])
+    o0 === nothing && continue                    # dE_a > 0: no bound osculating orbit at the anchor, e is not defined there
+    A = row(trajectory_from_apocentre(TA.model, shifted(y0, 0.0)))      # the re-built state itself (rounding floor)
     for de in (1e-10, 1e-8, 1e-6, 1e-4)
         Ta = trajectory_from_apocentre(TA.model, shifted(y0, de)); B = row(Ta)
         @printf("   same branch, de = %.0e:  dt_LR %+.4e  dphi_LR %+.4e  dE_LR %+.3e   (dphi/de = %.3e rad)\n", de, B[1] - A[1], B[2] - A[2],
                 B[3] - A[3], (B[2] - A[2]) / de)
     end
     flush(stdout)
-    U == 0.5 || continue
+    U == 0.1 || continue
     # (2,2) waveforms
     function wf(T)
         R = itp_waveform(T; modes=[(2, 2)])
         (R.modes[1].waveform, R.times.u_LR)
     end
-    (hA, uLR), (hS, _), (hd, _) = wf(TA), wf(TS), wf(trajectory_from_apocentre(TA.model, shifted(y0, 1e-6)))
+    (hA, uLR), (hS, _), (hd, _) = wf(trajectory_from_apocentre(TA.model, shifted(y0, 0.0))), wf(TS), wf(trajectory_from_apocentre(TA.model, shifted(y0, 1e-6)))
     lin(W, u) = (k = clamp(searchsortedlast(W.u, u), 1, length(W.u) - 1); f = (u - W.u[k]) / (W.u[k+1] - W.u[k]); (1 - f) * W.h[k] + f * W.h[k+1])
     us = collect(uLR - 300:0.25:uLR + 100)
     for (name, W) in (("small-e model", hS), ("same model, de = 1e-6", hd))

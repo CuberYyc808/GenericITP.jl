@@ -36,6 +36,7 @@ include("Provenance.jl")
 include("Trajectory/Geodesic.jl")
 include("Trajectory/FluxTable.jl")
 include("Trajectory/TableBuilder.jl")
+include("Trajectory/FluxTable2D.jl")
 include("Trajectory/ForcedGeodesic.jl")
 include("Trajectory/Anchor.jl")
 include("Trajectory/ITPTrajectory.jl")
@@ -54,7 +55,7 @@ include("IO.jl")
 
 # trajectory
 export AbstractSourceTrajectory, SourceState, source_state, lambda_horizon, lambda_past, constants, landmarks, lambda_at_radius
-export FluxTable, fluxes, norms, ITPModel, anchor_window, read_window, ITPTrajectory, itp_trajectory, trajectory_from_apocentre, crossing, cycle_fluxes
+export FluxTable, FluxTable2D, fluxes, norms, ITPModel, anchor_window, read_window, ITPTrajectory, itp_trajectory, trajectory_from_apocentre, crossing, cycle_fluxes
 export gsn_fluxes, build_flux_table, write_flux_table, torus_norms
 export ISSOData, isso_data, isso_data_cached, isso_trajectory, GeodesicTrajectory, plunge_geodesic, photon_ring_radius
 # waveform

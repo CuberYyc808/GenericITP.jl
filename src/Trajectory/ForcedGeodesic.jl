@@ -18,10 +18,10 @@ function loss_profiles(r, ur, th, uth, Tt, Tphi)
 end
 
 "Parameters of the forced geodesic: spin, mass ratio, tables, separatrix constants and the turn-off radii."
-struct ITPModel
+struct ITPModel{T}
     a::Float64
     mu::Float64
-    tb::FluxTable
+    tb::T                                  # FluxTable (one separatrix point) or FluxTable2D (a grid in e)
     equatorial::Bool
     ru::Float64; rLR::Float64; rf::Float64; rH::Float64
     Es::Float64; Ls::Float64; Qs::Float64
@@ -41,7 +41,7 @@ function rhs!(du, y, M::ITPModel, λ)
     th = acos(z); uth = A == 0 ? 0.0 : -A * cos(χ) * χd / sin(th)
     sE, sL = loss_profiles(r, ur, th, uth, Tt, Tp)
     o = osculating_orbit(a, E, L, Q); d = separatrix_distance(M.tb, o)
-    FE, _, FQ = fluxes(M.tb, d)
+    FE, _, FQ = fluxes(M.tb, d, o)
     NE, NL, kR = norms(M.tb, d, o, A, L)
     rE = -M.mu * FE; rQ = -M.mu * FQ
     dE = Tt * rE * sE / NE * σ

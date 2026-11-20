@@ -110,13 +110,22 @@ end
     itp_trajectory(a, e, x, mu, U_a, chi_a; flux, n_back=3, window=nothing)
 
 ITP trajectory of the six parameters (Sec. II D). `flux` is the `FluxTable` of the separatrix point (a, e, x), which also
-fixes the separatrix constants. `window` is the anchor window (`read_window(file)` or a NamedTuple (Dm, dE_minus,
+fixes the separatrix constants, or a `FluxTable2D` (a grid in e, one model for every e). `window` is the anchor window (`read_window(file)` or a NamedTuple (Dm, dE_minus,
 dE_plus)); `nothing` bisects it (`anchor_window`). The backward leg runs through `n_back` earlier apocentres.
 """
-function itp_trajectory(a, e, x, mu, U_a, chi_a; flux::FluxTable, n_back::Integer=3, window=nothing)
+"Separatrix constants (E_s, L_s, Q_s, p_s) of (a, e, x): those stored in a one-point table, KerrGeodesics for a grid."
+function separatrix_constants(flux::FluxTable, a, e, x)
     so = flux.separatrix
     @assert flux.a == a && Float64(so["e_s"]) == e && Float64(so["x_s"]) == x "the flux table is for a different separatrix point"
-    Es, Ls, Qs, ps = Float64(so["E_s"]), Float64(so["L_s"]), Float64(so["Q_s"]), Float64(so["p_s"])
+    (Float64(so["E_s"]), Float64(so["L_s"]), Float64(so["Q_s"]), Float64(so["p_s"]))
+end
+function separatrix_constants(flux::FluxTable2D, a, e, x)
+    ps = KG.kerr_geo_separatrix(a, e, x)
+    (constants_pex(a, ps, e, x)..., ps)
+end
+
+function itp_trajectory(a, e, x, mu, U_a, chi_a; flux, n_back::Integer=3, window=nothing)
+    Es, Ls, Qs, ps = separatrix_constants(flux, a, e, x)
     _, ru = separatrix_energy(a, Ls, Qs, ps / (1 + e), Es)
     rLR = photon_ring_radius(a, Ls, Qs)
     M = ITPModel(a, Float64(mu), flux, flux.equatorial, ru, rLR, (rLR + ru) / 2, horizons(a)[1], Es, Ls, Qs)
@@ -145,7 +154,7 @@ function cycle_fluxes(T::ITPTrajectory)
     for k in 1:length(A)-1
         s1, s0 = y(A[k]), y(A[k+1])
         d = (dist(s1) + dist(s0)) / 2
-        F = fluxes(M.tb, d); Δt = s1[4] - s0[4]
+        F = fluxes(M.tb, d, osculating_orbit(M.a, s1[6], s1[7], s1[8])); Δt = s1[4] - s0[4]
         push!(rows, (cycle=k, d=d, dE_rel=(s1[6] - s0[6]) / Δt / (-M.mu * F[1]) - 1, dL_rel=(s1[7] - s0[7]) / Δt / (-M.mu * F[2]) - 1))
     end
     rows

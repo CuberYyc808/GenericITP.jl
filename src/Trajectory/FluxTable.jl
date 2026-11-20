@@ -124,6 +124,9 @@ function fluxes(tb::FluxTable, d)
     ntuple(k -> _rate(tb, k, x), 3)
 end
 
+"The fluxes of a one-point table do not depend on the eccentricity of the osculating orbit o."
+fluxes(tb::FluxTable, d, o) = fluxes(tb, d)
+
 """
     norms(tb, d, o, A, Lz) -> (N_E, N_L, k_R)
 

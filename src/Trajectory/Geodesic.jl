@@ -1,18 +1,7 @@
-# Kerr plunge geodesics from KerrGeodesics 0.5.0 (any Q >= 0).
+# Kerr plunge geodesics from KerrGeodesics 0.5.1 (any Q >= 0).
 # lambda = 0 at the radial turning point of the KerrGeodesics plunge member, lambda_H > 0 at the future horizon. The leg
 # lambda < 0 (outgoing, before the turning point) is the time reverse of the "mirror" member: same constants, polar state at
 # lambda = 0 time-reversed. This is the V5 / plunge_ext construction (validated against V5 to 4.5e-11).
-
-# the Float64 coordinate engine inside a KerrGeodesics closure (gives the horizon-regular gap r - r_+)
-function _find_coords(x, depth=0)
-    x isa KG.EngineCoordinates && return x
-    depth >= 7 && return nothing
-    (x isa Function || x isa NamedTuple || x isa Tuple) || return nothing
-    for i in 1:fieldcount(typeof(x))
-        out = _find_coords(getfield(x, i), depth + 1); out === nothing || return out
-    end
-    nothing
-end
 
 struct GeodesicTrajectory{TM,TMm,TC} <: AbstractSourceTrajectory
     a::Float64; E::Float64; L::Float64; Q::Float64
@@ -45,7 +34,7 @@ function GeodesicTrajectory(a, E, L, Q; case_id=nothing, polar_phase=0.0)
     M = KG.kerr_geo_plunge_component(a, E, L, Q; case_id=case_id, polar_phase=polar_phase)
     id = M.CaseId
     Mm, um = _mirror_member(a, E, L, Q, M, id, polar_phase)
-    coords = _find_coords(M.Trajectory.v); coords === nothing && error("KerrGeodesics coordinate engine not found")
+    coords = KG.engine_coordinates(M)          # the coordinate engine: horizon-regular gap r - r_+
     rp, rm = horizons(a)
     GeodesicTrajectory(Float64(a), Float64(E), Float64(L), Float64(Q), M, Mm, coords, Float64(M.Domain.horizon_lambda), rp, rm, id, Float64(polar_phase), Float64(um))
 end
@@ -60,11 +49,11 @@ lambda_at_radius(g::GeodesicTrajectory, r) = g.member.Trajectory.lambda_of_radiu
 function source_state(g::GeodesicTrajectory, λ::Real)
     q = abs(Float64(λ)); q < g.lambdaH || error("lambda = $λ beyond the horizon (lambda_H = $(g.lambdaH))")
     T = g.member.Trajectory; V = g.member.Velocity
-    st = KG._radial_state(g.coords.r_of, q)
+    st = KG.horizon_relative_state(g.coords, q)
     if st === nothing
         r = T.r(q); ur = V.ur(q); gap = r - g.rplus; rs = T.rstar(q)
     else
-        gap = st.gap; h = st.chart; r = h.horizon[1] + (h.horizon[2] + gap); ur = st.velocity; rs = KG._relative_rstar(st)
+        gap = st.gap; h = st.chart; r = h.horizon[1] + (h.horizon[2] + gap); ur = st.velocity; rs = KG.horizon_relative_rstar(st)
     end
     a, E, L, Q = g.a, g.E, g.L, g.Q
     P = E * (r^2 + a^2) - a * L; B = L - a * E

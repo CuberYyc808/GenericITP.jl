@@ -24,7 +24,7 @@ SpinWeightedSpheroidalHarmonics = {path = "../SpinWeightedSpheroidalHarmonics.jl
 Elliptic = "1"
 GeneralizedSasakiNakamura = "0.10"
 HDF5 = "0.17"
-KerrGeodesics = "0.5"
+KerrGeodesics = "0.5.1"
 OrdinaryDiffEq = "6"
 SpecialFunctions = "2"
 SpinWeightedSpheroidalHarmonics = "1.4.1"

@@ -46,7 +46,10 @@ end
 
 run("isso") && @testset "ISSO trajectory" begin
     P = anchor_trajectory("isso"; eta=1e-5, n_back=3, inputs=INPUTS)
-    T = isso_trajectory(0.9, 0.5, 1e-5, pi / 2)
+    # the ISSO constants and GSN fluxes of the production run (its cache): a fresh GSN run differs in the last digits
+    # (1e-14), which the 213 turns of the inspiral carry to 1e-7 in t_LR
+    I = isso_data_cached(0.9, 0.5; cache_dir=ENV["GENERICPLUNGE_CACHE"])
+    T = isso_trajectory(0.9, 0.5, 1e-5, pi / 2; isso=I)
     @printf("isso: t_LR %.12f vs %.12f, phi_LR %.12f vs %.12f, lambda_ref %.10f vs %.10f, %.1f turns before the ISSO crossing\n",
             T.info["t_LR_raw"], P.params["t_LR_raw"], T.info["phi_LR_raw"], P.params["phi_LR_raw"], T.info["lambda_ref"],
             P.lambda_ref, T.info["turns_before_ref"])

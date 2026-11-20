@@ -98,13 +98,19 @@ function flux_grid(a, x; fluxes::SeparatrixFluxes=SeparatrixFluxes(), e_nodes=(0
     S = FluxSlice(fluxes, a, x)
     d = collect(D_NODES[2:end])
     mkpath(cache_dir)
-    tables = map(vcat(0.0, collect(e_nodes))) do e
-        file = joinpath(cache_dir, @sprintf("table_a%.6f_x%+.6f_e%.6f.toml", a, x, e))
-        isfile(file) && return FluxTable(file)
-        tb = build_flux_table(a, e, x, d, [GenericITP.fluxes(S, di, e) for di in d], collect(GenericITP.fluxes(S, 0.0, e));
-                              mu=mu, radial_force=e > 0, file=file)
-        write_flux_table(file, tb)
-        tb
+    tasks = map(vcat(0.0, collect(e_nodes))) do e      # one task per node: the nodes run in parallel with julia -t n
+        Threads.@spawn begin
+            file = joinpath(cache_dir, @sprintf("table_a%.6f_x%+.6f_e%.6f.toml", a, x, e))
+            if isfile(file)
+                FluxTable(file)
+            else
+                tb = build_flux_table(a, e, x, d, [GenericITP.fluxes(S, di, e) for di in d], collect(GenericITP.fluxes(S, 0.0, e));
+                                      mu=mu, radial_force=e > 0, file=file)
+                write_flux_table(file, tb)
+                tb
+            end
+        end
     end
+    tables = FluxTable[fetch(t) for t in tasks]
     FluxTable2D(tables; source=S)
 end

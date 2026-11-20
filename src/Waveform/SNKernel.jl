@@ -69,10 +69,15 @@ _tail3(c::Vector{C3}, o, n) = maximum(k -> maximum(abs, c[o+k]), n-2:n)
 _max3(f) = (maximum(x -> abs(x[1]), f), maximum(x -> abs(x[2]), f), maximum(x -> abs(x[3]), f))
 _tailrel(c, o, n, M) = maximum(maximum(abs(c[o+k][q]) / max(M[q], floatmin()) for k in n-2:n) for q in 1:3)
 
-# Y_solution returns (Y, dY/dr, X, err) (G-012); the field is an abstract Function, so assert the result type
-@inline function _yvals(yr, r)
+# The one access to GSN's radial Y (G-012): (r - r+, Y, dY/dr, X) at r*. GSN offers only Y_solution(r), (Y, dY/dr, X, err)
+# on an abstract Function field, so r is formed here (r - r+ then carries the rounding of r, a relative 1e-16 / (r - r+),
+# see the horizon tolerance in _y_table) and the result type is asserted. Requested from GSN (Claude/notes/
+# 2026-11-20_GSN_Y_rstar接口): Y_rstar(yr, r*) -> (Y, dY/dr, X) with an inferred type and r - r+ taken from r* itself;
+# with it this becomes  z = GSN.Coordinates.horizon_distance_from_rstar(a, xs); Y, Yp, X = GSN.Y_rstar(yr, xs).
+@inline function _y_at_rstar(yr, a, rp, xs)
+    r = GSN.r_from_rstar(a, xs)
     v = yr.Y_solution(r)::Tuple{ComplexF64,ComplexF64,ComplexF64,Float64}
-    (v[1], v[2], v[3])
+    (r - rp, v[1], v[2], v[3])
 end
 
 # The radial table holds e^{i Phi} (Y, Y', X e^{-i(omega r* - m phiH)} / (2 sqrt(r^2 + a^2))) with Phi = 2(omega r* - m phiH): near the
@@ -80,8 +85,8 @@ end
 # tabulated functions are slowly varying except for the admixture of the other wave near the potential peak.
 _bigphi(omega, m, xs, phiH) = 2 * (omega * xs - m * phiH)
 @inline function _ytriple(yr, a, rp, rm, m, omega, xs)
-    r = GSN.r_from_rstar(a, xs); Y, Yp, X = _yvals(yr, r)
-    pH = a / (rp - rm) * log((r - rp) / (r - rm)); E = cis(_bigphi(omega, m, xs, pH))
+    z, Y, Yp, X = _y_at_rstar(yr, a, rp, xs); r = rp + z
+    pH = a / (rp - rm) * log(z / (z + rp - rm)); E = cis(_bigphi(omega, m, xs, pH))
     (Y * E, Yp * E, X * cis(omega * xs - m * pH) / (2 * sqrt(r^2 + a^2)))
 end
 

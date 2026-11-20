@@ -80,6 +80,33 @@ function handover(a, yL, equatorial)
 end
 
 """
+    trajectory_from_apocentre(M, y0; n_back=3) -> ITPTrajectory
+
+The forced geodesic of model M through the apocentre state y0 = (r_a, 0, chi, t, phi, E, Lz, Q) at lambda = 0: forward to
+the light ring and the KerrGeodesics plunge, backward through n_back apocentres. This is also how an external inspiral
+hands over: at an apocentre the osculating constants are the adiabatic ones (route a of the matching).
+"""
+function trajectory_from_apocentre(M::ITPModel, y0; n_back::Integer=3)
+    a = M.a
+    F = forward_leg(M, y0)
+    B = backward_leg(M, y0, n_back)
+    H = handover(a, F.yLR, M.equatorial)
+    λlast = isempty(F.pericentres) ? 0.0 : F.pericentres[end]
+    shell(y) = abs(y[2]^2 - Rpot(a, y[6], y[7], y[8], y[1]))
+    info = Dict{String,Any}("kind" => "eccentric", "a" => a, "mu" => M.mu, "n_back" => n_back, "E_s" => M.Es, "L_s" => M.Ls,
+        "Q_s" => M.Qs, "r_u" => M.ru, "r_LR_taper" => M.rLR, "r_a" => y0[1], "E_a" => y0[6],
+        "lambda_ref" => 0.0, "apocentres" => vcat(reverse([l for (l, _) in B.apocentres]), 0.0), "pericentres" => reverse(B.pericentres),
+        "forward_pericentres" => F.pericentres, "t_LR_raw" => F.yLR[4], "phi_LR_raw" => F.yLR[5], "chi_LR_raw" => F.yLR[3],
+        "E_LR" => H.E, "L_LR" => H.L, "Q_LR" => H.Q, "mass_shell_LR" => shell(F.yLR), "mass_shell_first_apo" => shell(B.apocentres[end][2]),
+        "polar_match_error" => H.polar_error, "KG_case_id" => string(H.g.case_id))
+    T = ITPTrajectory(a, M, F.sol, B.sol, 0.0, F.λLR, F.λtaper, B.sol.t[end], λlast, H.g, H.λKG,
+                      H.dt, H.dphi, H.dv, H.dpsi, H.E, H.L, H.Q, F.yLR[1], info)
+    info["r_LR"] = photon_ring_radius(a, H.L, H.Q)
+    info["lambda_LR"] = lambda_at_radius(T, info["r_LR"])
+    T
+end
+
+"""
     itp_trajectory(a, e, x, mu, U_a, chi_a; flux, n_back=3, window=nothing)
 
 ITP trajectory of the six parameters (Sec. II D). `flux` is the `FluxTable` of the separatrix point (a, e, x), which also
@@ -95,24 +122,10 @@ function itp_trajectory(a, e, x, mu, U_a, chi_a; flux::FluxTable, n_back::Intege
     M = ITPModel(a, Float64(mu), flux, flux.equatorial, ru, rLR, (rLR + ru) / 2, horizons(a)[1], Es, Ls, Qs)
     w = window === nothing ? anchor_window(M, chi_a) : window
     dEa = anchor_offset(w, U_a)
-    y0 = anchor_state(M, dEa, chi_a)
-    F = forward_leg(M, y0)
-    B = backward_leg(M, y0, n_back)
-    H = handover(a, F.yLR, flux.equatorial)
-    λlast = isempty(F.pericentres) ? 0.0 : F.pericentres[end]
-    shell(y) = abs(y[2]^2 - Rpot(a, y[6], y[7], y[8], y[1]))
-    info = Dict{String,Any}("kind" => "eccentric", "a" => a, "e" => e, "x" => x, "mu" => mu, "U_a" => U_a, "chi_a" => chi_a,
-        "n_back" => n_back, "E_s" => Es, "L_s" => Ls, "Q_s" => Qs, "p_s" => ps, "r_u" => ru, "r_LR_taper" => rLR,
-        "Dm" => w.Dm, "dE_minus" => w.dE_minus, "dE_plus" => w.dE_plus, "dE_a" => dEa, "r_a" => y0[1], "E_a" => y0[6],
-        "lambda_ref" => 0.0, "apocentres" => vcat(reverse([l for (l, _) in B.apocentres]), 0.0), "pericentres" => reverse(B.pericentres),
-        "forward_pericentres" => F.pericentres, "t_LR_raw" => F.yLR[4], "phi_LR_raw" => F.yLR[5], "chi_LR_raw" => F.yLR[3],
-        "E_LR" => H.E, "L_LR" => H.L, "Q_LR" => H.Q, "mass_shell_LR" => shell(F.yLR), "mass_shell_first_apo" => shell(B.apocentres[end][2]),
-        "polar_match_error" => H.polar_error, "KG_case_id" => string(H.g.case_id))
-    T = ITPTrajectory(a, M, F.sol, B.sol, 0.0, F.λLR, F.λtaper, B.sol.t[end], λlast, H.g, H.λKG,
-                      H.dt, H.dphi, H.dv, H.dpsi, H.E, H.L, H.Q, F.yLR[1], info)
-    info["r_LR"] = photon_ring_radius(a, H.L, H.Q)
-    info["lambda_LR"] = lambda_at_radius(T, info["r_LR"])
-    info["crossing"] = crossing(T)
+    T = trajectory_from_apocentre(M, anchor_state(M, dEa, chi_a); n_back=n_back)
+    merge!(T.info, Dict{String,Any}("e" => e, "x" => x, "U_a" => U_a, "chi_a" => chi_a, "p_s" => ps,
+        "Dm" => w.Dm, "dE_minus" => w.dE_minus, "dE_plus" => w.dE_plus, "dE_a" => dEa))
+    T.info["crossing"] = crossing(T)
     T
 end
 

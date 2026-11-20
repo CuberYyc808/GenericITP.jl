@@ -15,22 +15,32 @@ const D_NODES = (0.0, 1e-4, 1e-3, 3e-3, 0.01, 0.03, 0.05, 0.1, 0.2, 0.3)
 d_coordinate(d) = d <= 0 ? 0.0 : 1 / (log(1 / d) + 5)
 a_coordinate(a, branch) = branch == 'R' ? sqrt(1 - a) : -log(1 - a)
 
-"Barycentric Lagrange interpolation through (X, Y) at t (the node value when t is a node)."
-function barycentric(X, Y, t)
-    n = length(X)
-    for j in 1:n
-        abs(X[j] - t) <= 1e-13 && return Y[j]
-    end
-    num = 0.0; den = 0.0
-    for j in 1:n
+"Barycentric weights of the nodes X."
+function barycentric_weights(X)
+    map(eachindex(X)) do j
         w = 1.0
-        for k in 1:n
+        for k in eachindex(X)
             k == j || (w /= X[j] - X[k])
         end
-        c = w / (t - X[j]); num += c * Y[j]; den += c
+        w
+    end
+end
+
+"Barycentric Lagrange interpolation at t through the nodes X (weights w) with values y(j) (the node value when t is a node)."
+function barycentric(X, w, t, y)
+    for j in eachindex(X)
+        abs(X[j] - t) <= 1e-13 && return y(j)
+    end
+    num = 0.0; den = 0.0
+    for j in eachindex(X)
+        c = w[j] / (t - X[j]); num += c * y(j); den += c
     end
     num / den
 end
+barycentric(X, Y, t) = barycentric(X, barycentric_weights(X), t, j -> Y[j])
+
+const D_COORDS = d_coordinate.(D_NODES)
+const D_WEIGHTS = Tuple(barycentric_weights(D_COORDS))
 
 struct SeparatrixFluxes
     # branch => a => x => e => the 10 values (E, L, Q) at D_NODES
@@ -114,7 +124,9 @@ struct FluxSlice
     a::Float64; x::Float64
     es::Vector{Float64}
     V::Vector{Vector{NTuple{3,Float64}}}     # per e node, the 10 values at D_NODES
+    Xe::Vector{Float64}; we::Vector{Float64} # e^0.4 of the e nodes and their barycentric weights
 end
+FluxSlice(a, x, es, V) = (Xe = es .^ 0.4; FluxSlice(a, x, es, V, Xe, barycentric_weights(Xe)))
 
 function FluxSlice(S::SeparatrixFluxes, a, x)
     br = x >= 0 ? 'P' : 'R'
@@ -140,6 +152,13 @@ function fluxes(S::FluxSlice, d, e)
         t = 0.05 * tanh((log(d) - log(dmax)) / 0.05)
         return ntuple(i -> F0[i] + (F0[i] - F1[i]) / h * t, 3)
     end
-    Fu = [v[1] for v in S.V]; F = [_flux_d(v, d) for v in S.V]
-    _flux_e(S.es, Fu, F, clamp(e, 0.0, S.es[end]), d)
+    # as _flux_d and _flux_e on the slice, with the weights precomputed and no allocation
+    t = clamp(e, 0.0, S.es[end])^0.4; sd = d_coordinate(d); V = S.V
+    ntuple(3) do i
+        all(v -> v[1][i] == 0, V) && return 0.0
+        fu = exp(barycentric(S.Xe, S.we, t, k -> log(abs(V[k][1][i])))) * sign(V[1][1][i])
+        d <= 0 && return fu
+        Fd(k) = barycentric(D_COORDS, D_WEIGHTS, sd, j -> V[k][j][i])
+        fu * (1 - barycentric(S.Xe, S.we, t, k -> 1 - Fd(k) / V[k][1][i]))
+    end
 end

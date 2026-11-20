@@ -2,7 +2,8 @@
 # spherical orbit at r_u.   julia -t <n> --project=<Fig. 1 env> dev/flux_point.jl <e_s> <x> <k> <outdir>
 using GenericITP, Printf
 import GenericITP as G
-es, x, k, out = parse(Float64, ARGS[1]), parse(Float64, ARGS[2]), parse(Int, ARGS[3]), ARGS[4]; a = 0.9
+es, x, out = parse(Float64, ARGS[1]), parse(Float64, ARGS[2]), ARGS[4]; a = 0.9
+k = parse(Int, get(ENV, "SLURM_ARRAY_TASK_ID", ARGS[3]))           # array task = point
 d = [0.005, 0.01, 0.02, 0.04, 0.08, 0.15, 0.3]
 tag = @sprintf("a0.9_e%.0e_x%.2f", es, x); file = joinpath(out, "points", "$(tag)_$(k).toml"); mkpath(dirname(file))
 isfile(file) && exit()

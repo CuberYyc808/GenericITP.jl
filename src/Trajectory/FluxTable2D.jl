@@ -89,8 +89,8 @@ end
     flux_grid(a, x; fluxes=SeparatrixFluxes(), e_nodes=(0.01, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7), mu=1e-5, cache_dir)
 
 The grid model of spin a and inclination x from the publication flux table: one-point tables at e = 0 (circular, no
-radial force) and at `e_nodes` (fluxes from the table, norms from torus averages on their adiabatic paths), with the
-fluxes taken directly from the table. The one-point tables are cached as TOML in `cache_dir` (a few seconds to a few
+radial force) and at `e_nodes` (fluxes from the table, norms from torus averages on their adiabatic paths, both with the
+fluxes of the orbit itself, `fluxes(slice, d, e)`), with the fluxes of the trajectory taken directly from the table. The one-point tables are cached as TOML in `cache_dir` (a few seconds to a few
 minutes each the first time).
 """
 function flux_grid(a, x; fluxes::SeparatrixFluxes=SeparatrixFluxes(), e_nodes=(0.01, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7), mu=1e-5,
@@ -100,12 +100,13 @@ function flux_grid(a, x; fluxes::SeparatrixFluxes=SeparatrixFluxes(), e_nodes=(0
     mkpath(cache_dir)
     tasks = map(vcat(0.0, collect(e_nodes))) do e      # one task per node: the nodes run in parallel with julia -t n
         Threads.@spawn begin
-            file = joinpath(cache_dir, @sprintf("table_a%.6f_x%+.6f_e%.6f.toml", a, x, e))
+            file = joinpath(cache_dir, @sprintf("table2_a%.6f_x%+.6f_e%.6f.toml", a, x, e))
             if isfile(file)
                 FluxTable(file)
             else
                 tb = build_flux_table(a, e, x, d, [GenericITP.fluxes(S, di, e) for di in d], collect(GenericITP.fluxes(S, 0.0, e));
-                                      mu=mu, radial_force=e > 0, file=file)
+                                      mu=mu, radial_force=e > 0, file=file,
+                                      source=(dd, ee) -> GenericITP.fluxes(S, dd, ee))
                 write_flux_table(file, tb)
                 tb
             end

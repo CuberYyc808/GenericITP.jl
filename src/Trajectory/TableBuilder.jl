@@ -44,16 +44,20 @@ function gsn_fluxes(a, p, e, x; tol=1e-6, kw...)
 end
 
 """
-    torus_norms(tb, E, L, Q; n1=4096, n2=64) -> (N_E, N_L, k_R, p, e)
+    torus_norms(tb, mu, E, L, Q; source=nothing, n1=4096, n2=64) -> (N_E, N_L, k_R, p, e)
 
 Torus averages of the loss profiles, N = <s T_t>/<T_t>, and the radial-force constant k_R that makes the averaged Lz'
-of Eq. (24) equal to the table flux (Eq. 25), on the osculating orbit of (E, Lz, Q). Uniform grids in the radial phase
+of Eq. (24) equal to the flux (Eq. 25), on the osculating orbit of (E, Lz, Q). Uniform grids in the radial phase
 psi (r = p/(1 + e cos psi)) and the polar phase chi, weighted by dlambda = dpsi dchi / (psi' chi').
+The fluxes are those of the orbit itself, `source(d, e)`, when a source is given (else the table's, at its own e_s):
+k_R balances <Lz'> against the Lz and Q fluxes together, so both must belong to the same orbit. With the table's fluxes
+the Q flux of e_s sits on an orbit of another e, and at a = 0 that leaves k_R dependent on x, ~ (1 - x^2).
 """
-function torus_norms(tb::FluxTable, mu, E, L, Q; n1=4096, n2=64)
+function torus_norms(tb::FluxTable, mu, E, L, Q; source=nothing, n1=4096, n2=64)
     a = tb.a; o = osculating_orbit(a, E, L, Q); p, e, r3, r4 = o.p, o.e, o.r3, o.r4
     A, bzp, bzm = polar_amplitude(a, E, L, Q)
-    FE, FL, FQ = fluxes(tb, separatrix_distance(tb, o)); rE, rL, rQ = -mu * FE, -mu * FL, -mu * FQ
+    d = separatrix_distance(tb, o)
+    FE, FL, FQ = source === nothing ? fluxes(tb, d) : source(d, e); rE, rL, rQ = -mu * FE, -mu * FL, -mu * FQ
     # one pass; the Lz' sums are linear in 1/N_E, 1/N_L, so they are accumulated without the norms:
     #   <Lz'>_shell = -(rE/N_E) <R_E T_t s_E/R_L> - (rQ/N_L) <R_Q T_t s_L/R_L>,  radial part = (2 rE/N_E) <u_r^2 T_t s_E/R_L>
     sw = 0.0; sE_ = 0.0; sL_ = 0.0; aE = 0.0; aQ = 0.0; aR = 0.0
@@ -118,18 +122,20 @@ end
 inclination_x(a, E, L, Q) = sign(L) * sqrt(max(1 - polar_amplitude(a, E, L, Q)[1]^2, 0.0))
 
 """
-    adiabatic_path(tb, dmin, dmax, nd) -> (d, C)
+    adiabatic_path(tb, dmin, dmax, nd; source=nothing) -> (d, C)
 
-The adiabatic path into the separatrix point of `tb`: dC/ds = F(d(C)) from C(p_s + dmin, e_s, x_s), sampled at nd
+The adiabatic path into the separatrix point of `tb`: dC/ds = F(d(C)) (or `source(d, e)` of the orbit itself, when
+given) from C(p_s + dmin, e_s, x_s), sampled at nd
 log-spaced separatrix distances from dmin up to dmax. For a nearly circular separatrix point the fixed-e fluxes drive the
 backward path to e = 0 before dmax; the path then ends there (eccentricity 1e-6) and the table covers d up to that point.
 """
-function adiabatic_path(tb::FluxTable, dmin, dmax, nd)
+function adiabatic_path(tb::FluxTable, dmin, dmax, nd; source=nothing)
     so = tb.separatrix; a = tb.a
     C0 = collect(constants_pex(a, separatrix_p(tb, Float64(so["e_s"])) + dmin, Float64(so["e_s"]), Float64(so["x_s"])))
     dist(C) = separatrix_distance(tb, osculating_orbit(a, C[1], C[2], C[3]))
     ecc(C) = (o = osculating_orbit(a, C[1], C[2], C[3]); o === nothing ? -1.0 : o.e)
-    rhs!(dC, C, p, s) = (F = fluxes(tb, dist(C)); dC[1] = F[1]; dC[2] = F[2]; dC[3] = tb.equatorial ? 0.0 : F[3]; nothing)
+    flux(C) = source === nothing ? fluxes(tb, dist(C)) : source(dist(C), max(ecc(C), 0.0))
+    rhs!(dC, C, p, s) = (F = flux(C); dC[1] = F[1]; dC[2] = F[2]; dC[3] = tb.equatorial ? 0.0 : F[3]; nothing)
     if Float64(so["e_s"]) == 0                       # e_s = 0: the path is the circular (spherical) family at x_s itself
         d = exp.(range(log(dmin), log(dmax); length=nd))
         return d, [collect(constants_pex(a, separatrix_p(tb, 0.0) + dk, 0.0, Float64(so["x_s"]))) for dk in d]
@@ -160,10 +166,10 @@ function adiabatic_path(tb::FluxTable, dmin, dmax, nd)
 end
 
 "First-order dependence of the norms on (e, x) off the adiabatic path: e at fixed d (p moving with p_s(e)), x at fixed (p, e)."
-function norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force)
+function norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; source=nothing)
     nd = length(dd)
     ep = [z.e for z in tn]; xp = [eq ? 1.0 : inclination_x(a, C...) for C in path]
-    lnN(p, e, x) = (z = torus_norms(tb0, mu, constants_pex(a, p, e, x)...); (log(z.NE), log(z.NL), z.kR))
+    lnN(p, e, x) = (z = torus_norms(tb0, mu, constants_pex(a, p, e, x)...; source=source); (log(z.NE), log(z.NL), z.kR))
     ce = NTuple{3,Float64}[]; cx = NTuple{3,Float64}[]
     for k in 1:nd
         d, p, e, x = dd[k], tn[k].p, ep[k], xp[k]
@@ -197,10 +203,12 @@ FluxTable of the separatrix point (a, e_s, x_s) from GSN fluxes `F_nodes` (one (
 family at distances `d_nodes`) and the flux `F_u` of the unstable spherical orbit (see `gsn_fluxes`). `mu` enters only
 the radial-force constant k_R, which is independent of it at linear order. k_R grows like 1/e^2 as e -> 0 (the radial
 force is the only freedom left to fix <Lz'> and it acts through u_r^2 ~ e^2); `radial_force=false` sets it to zero, so
-that Lz' follows from the mass shell alone, as on the e = 0 branch.
+that Lz' follows from the mass shell alone, as on the e = 0 branch. `source(d, e)`, the fluxes of any orbit near the
+separatrix (as `fluxes(FluxSlice, d, e)`), makes the adiabatic path and the torus averages use the fluxes of the orbit
+itself instead of those of the fixed-e family.
 """
 function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4, dmax=0.3, nd=40, file="",
-                          separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing, radial_force=true)
+                          separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing, radial_force=true, source=nothing)
     eq = abs(x_s) == 1
     if separatrix === nothing
         ps = KG.kerr_geo_separatrix(a, e_s, x_s); Es, Ls, Qs = constants_pex(a, ps, e_s, x_s)
@@ -223,13 +231,13 @@ function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4
     flat = ntuple(k -> PPoly([log(dmin), log(dmax)], reshape([0.0, 0.0, 0.0, 1.0], 4, 1)), 3)   # norms 1 while the path is built
     tb0 = FluxTable(a, eq, sep, eg, pg, rate, 0.05, flat, seplaw, nothing, nothing, file)
     # norms on the path
-    dd, path = adiabatic_path(tb0, dmin, dmax, nd); ld = log.(dd)
+    dd, path = adiabatic_path(tb0, dmin, dmax, nd; source=source); ld = log.(dd)
     if e_s == 0                                 # circular family: polar averages; N is even in e, so only the x correction
         tn = [circular_norms(a, eq, ps + dd[k], path[k]...) for k in 1:nd]
         corr = eq ? nothing : circular_x_correction(a, x_s, ps, dd, ld)
     else
-        tn = [torus_norms(tb0, mu, C...) for C in path]
-        corr = norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force)
+        tn = [torus_norms(tb0, mu, C...; source=source) for C in path]
+        corr = norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; source=source)
     end
     # matching law of the norms below d_min: shape on the unstable orbit at r_u
     ru = e_s == 0 ? ps : separatrix_energy(a, Ls, Qs, ps / (1 + e_s), Es)[2]    # e_s = 0: r_u is the ISSO (triple root)

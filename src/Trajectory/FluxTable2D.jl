@@ -19,6 +19,7 @@ struct FluxTable2D
     kR_tables::Vector{Int}            # tables that enter k_R
     e1::Float64; e2::Float64          # k_R switched on between e1 and e2
     e_unbound::Float64                # e used where the osculating orbit is not bound (past the separatrix)
+    source::Union{Nothing,FluxSlice}  # fluxes from the publication table (else from the one-point tables' rates)
 end
 
 """
@@ -26,15 +27,16 @@ end
 
 Grid in e of one-point tables (same a and x, first one e_s = 0 built with `radial_force=false`).
 """
-function FluxTable2D(tables::Vector{FluxTable}; e1=0.02, e2=0.05, e_kR=0.03)
+function FluxTable2D(tables::Vector{FluxTable}; e1=0.02, e2=0.05, e_kR=0.03, source=nothing)
     t = sort(tables; by=tb -> Float64(tb.separatrix["e_s"]))
     es = [Float64(tb.separatrix["e_s"]) for tb in t]; x = Float64(t[1].separatrix["x_s"]); a = t[1].a
     eg = collect(range(0.0, 0.95; length=381)); pg = [KG.kerr_geo_separatrix(a, e, x) for e in eg]
-    FluxTable2D(a, t[1].equatorial, x, t, es, eg, pg, findall(>=(e_kR), es), e1, e2, 0.0)
+    FluxTable2D(a, t[1].equatorial, x, t, es, eg, pg, findall(>=(e_kR), es), e1, e2, 0.0, source)
 end
 
 "The same grid with the eccentricity used past the separatrix set to e (that of the trajectory's separatrix point)."
-with_unbound_e(tb::FluxTable2D, e) = FluxTable2D(tb.a, tb.equatorial, tb.x_s, tb.tables, tb.es, tb.eg, tb.pg, tb.kR_tables, tb.e1, tb.e2, Float64(e))
+with_unbound_e(tb::FluxTable2D, e) = FluxTable2D(tb.a, tb.equatorial, tb.x_s, tb.tables, tb.es, tb.eg, tb.pg, tb.kR_tables, tb.e1, tb.e2,
+                                                  Float64(e), tb.source)
 
 function separatrix_p(tb::FluxTable2D, e)
     i = clamp(searchsortedlast(tb.eg, e), 1, length(tb.eg) - 1)
@@ -62,6 +64,7 @@ function hermite(x::AbstractVector, y::AbstractVector, t)
 end
 
 function fluxes(tb::FluxTable2D, d, o)
+    tb.source === nothing || return fluxes(tb.source, max(d, 0.0), o === nothing ? tb.e_unbound : o.e)
     s = (o === nothing ? tb.e_unbound : o.e)^2
     F = [fluxes(t, d) for t in tb.tables]; S = tb.es .^ 2
     ntuple(k -> hermite(S, [f[k] for f in F], s), 3)
@@ -80,4 +83,28 @@ function norms(tb::FluxTable2D, d, o, A, L)
     K = tb.kR_tables
     kR = isempty(K) ? 0.0 : smoothstep((e - tb.e1) / (tb.e2 - tb.e1)) * hermite(S[K], [N[k][3] for k in K], e^2)
     (NE, NL, kR)
+end
+
+"""
+    flux_grid(a, x; fluxes=SeparatrixFluxes(), e_nodes=(0.01, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7), mu=1e-5, cache_dir)
+
+The grid model of spin a and inclination x from the publication flux table: one-point tables at e = 0 (circular, no
+radial force) and at `e_nodes` (fluxes from the table, norms from torus averages on their adiabatic paths), with the
+fluxes taken directly from the table. The one-point tables are cached as TOML in `cache_dir` (a few seconds to a few
+minutes each the first time).
+"""
+function flux_grid(a, x; fluxes::SeparatrixFluxes=SeparatrixFluxes(), e_nodes=(0.01, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7), mu=1e-5,
+                   cache_dir=joinpath(default_cache_dir(), "flux_grid"))
+    S = FluxSlice(fluxes, a, x)
+    d = collect(D_NODES[2:end])
+    mkpath(cache_dir)
+    tables = map(vcat(0.0, collect(e_nodes))) do e
+        file = joinpath(cache_dir, @sprintf("table_a%.6f_x%+.6f_e%.6f.toml", a, x, e))
+        isfile(file) && return FluxTable(file)
+        tb = build_flux_table(a, e, x, d, [GenericITP.fluxes(S, di, e) for di in d], collect(GenericITP.fluxes(S, 0.0, e));
+                              mu=mu, radial_force=e > 0, file=file)
+        write_flux_table(file, tb)
+        tb
+    end
+    FluxTable2D(tables; source=S)
 end

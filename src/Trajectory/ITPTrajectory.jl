@@ -121,10 +121,11 @@ end
     itp_trajectory(a, e, x, mu, U_a, chi_a; flux, n_back=3, window=nothing)
 
 ITP trajectory of the six parameters (Sec. II D). `flux` is the `FluxTable` of the separatrix point (a, e, x), which also
-fixes the separatrix constants, or a `FluxTable2D` (a grid in e, one model for every e). `window` is the anchor window (`read_window(file)` or a NamedTuple (Dm, dE_minus,
+fixes the separatrix constants, or a `FluxTable2D` (a grid in e, one model for every e). The default is the grid built from
+the publication flux table for (a, x) (`flux_grid`, cached after the first call). `window` is the anchor window (`read_window(file)` or a NamedTuple (Dm, dE_minus,
 dE_plus)); `nothing` bisects it (`anchor_window`). The backward leg runs through `n_back` earlier apocentres.
 """
-function itp_trajectory(a, e, x, mu, U_a, chi_a; flux, n_back::Integer=3, window=nothing)
+function itp_trajectory(a, e, x, mu, U_a, chi_a; flux=flux_grid(a, x; mu=mu), n_back::Integer=3, window=nothing)
     flux isa FluxTable2D && (flux = with_unbound_e(flux, e))
     Es, Ls, Qs, ps = separatrix_constants(flux, a, e, x)
     _, ru = separatrix_energy(a, Ls, Qs, ps / (1 + e), Es)

@@ -53,30 +53,31 @@ psi (r = p/(1 + e cos psi)) and the polar phase chi, weighted by dlambda = dpsi 
 function torus_norms(tb::FluxTable, mu, E, L, Q; n1=4096, n2=64)
     a = tb.a; o = osculating_orbit(a, E, L, Q); p, e, r3, r4 = o.p, o.e, o.r3, o.r4
     A, bzp, bzm = polar_amplitude(a, E, L, Q)
-    χs = tb.equatorial ? [0.0] : [2pi * (j - 0.5) / n2 for j in 1:n2]
     FE, FL, FQ = fluxes(tb, separatrix_distance(tb, o)); rE, rL, rQ = -mu * FE, -mu * FL, -mu * FQ
-    sw = 0.0; sTt = 0.0; sE_ = 0.0; sL_ = 0.0
-    rows = Tuple{Float64,Float64,Float64,Float64,Float64,Float64,Float64,Float64}[]
-    for i in 1:n1, χ in χs
-        ψ = 2pi * (i - 0.5) / n1
-        r = p / (1 + e * cos(ψ))
-        ψd = sqrt(max((1 - E^2) * (r - r3) * (r - r4), 0.0)) * (1 + e * cos(ψ)) / sqrt(1 - e^2)
-        ur = p * e * sin(ψ) / (1 + e * cos(ψ))^2 * ψd
-        z = A * sin(χ); χd = tb.equatorial ? 1.0 : sqrt(max(bzp - bzm * sin(χ)^2, 0.0))
-        uth = tb.equatorial ? 0.0 : -A * cos(χ) * χd / sqrt(1 - z^2)
-        Tt, Tp = dt_dphi(a, E, L, Q, r, 1 - z^2)
-        sE, sL = loss_profiles(r, ur, acos(z), uth, Tt, Tp)
-        w = 1 / (ψd * χd)
-        sw += w * Tt; sE_ += w * sE * Tt; sL_ += w * sL * Tt
-        push!(rows, (w, r, ur, Tt, sE, sL, 0.0, 0.0))
+    # one pass; the Lz' sums are linear in 1/N_E, 1/N_L, so they are accumulated without the norms:
+    #   <Lz'>_shell = -(rE/N_E) <R_E T_t s_E/R_L> - (rQ/N_L) <R_Q T_t s_L/R_L>,  radial part = (2 rE/N_E) <u_r^2 T_t s_E/R_L>
+    sw = 0.0; sE_ = 0.0; sL_ = 0.0; aE = 0.0; aQ = 0.0; aR = 0.0
+    nχ = tb.equatorial ? 1 : n2
+    for i in 1:n1
+        ψ = 2pi * (i - 0.5) / n1; c = cos(ψ)
+        r = p / (1 + e * c)
+        ψd = sqrt(max((1 - E^2) * (r - r3) * (r - r4), 0.0)) * (1 + e * c) / sqrt(1 - e^2)
+        ur = p * e * sin(ψ) / (1 + e * c)^2 * ψd
+        RE, RL, RQ = RC(a, E, L, Q, r)
+        for j in 1:nχ
+            χ = tb.equatorial ? 0.0 : 2pi * (j - 0.5) / n2
+            z = A * sin(χ); χd = tb.equatorial ? 1.0 : sqrt(max(bzp - bzm * sin(χ)^2, 0.0))
+            uth = tb.equatorial ? 0.0 : -A * cos(χ) * χd / sqrt(1 - z^2)
+            Tt, Tp = dt_dphi(a, E, L, Q, r, 1 - z^2)
+            sE, sL = loss_profiles(r, ur, acos(z), uth, Tt, Tp)
+            w = 1 / (ψd * χd)
+            sw += w * Tt; sE_ += w * sE * Tt; sL_ += w * sL * Tt
+            aE += w * RE * Tt * sE / RL; aQ += w * RQ * Tt * sL / RL; aR += w * ur^2 * Tt * sE / RL
+        end
     end
     NE = sE_ / sw; NL = sL_ / sw
-    sp = 0.0; sr = 0.0                                  # averaged Lz' from the mass shell, and its radial-force part per unit k_R
-    for (w, r, ur, Tt, sE, sL) in rows
-        RE, RL, RQ = RC(a, E, L, Q, r)
-        dE = Tt * rE * sE / NE; dQ = tb.equatorial ? 0.0 : Tt * rQ * sL / NL
-        sp += w * (-(RE * dE + RQ * dQ) / RL); sr += w * (2ur * (rE * ur * Tt * sE / NE) / RL)
-    end
+    sp = -(rE / NE) * aE - (tb.equatorial ? 0.0 : (rQ / NL) * aQ)
+    sr = 2rE / NE * aR
     (NE=NE, NL=NL, kR=(rL * sw - sp) / sr, p=p, e=e)
 end
 

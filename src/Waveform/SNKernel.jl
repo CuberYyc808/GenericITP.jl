@@ -15,7 +15,7 @@ Base.@kwdef struct ConvolutionConfig
     ntheta::Int = 24                       # first try of the theta table; grown until the tail is below stab_tol
     stab_tol::Float64 = 1e-15
     y_rel_noise::Float64 = 1e-12           # relative scatter of GSN Y_solution values (tests t16, t17 of plunge_ext)
-    yopts::NamedTuple = NamedTuple()       # extra GSN Y_radial keywords; do not set the order N (N >= 160 broke old versions)
+    yopts::NamedTuple = NamedTuple()       # extra GSN Y_radial keywords
     fallback_yopts::Union{Nothing,NamedTuple} = (method="Riccati", tol=1e-13)   # retry a failed frequency with these Y_radial keywords; nothing = ISEM only
 end
 
@@ -69,23 +69,22 @@ _tail3(c::Vector{C3}, o, n) = maximum(k -> maximum(abs, c[o+k]), n-2:n)
 _max3(f) = (maximum(x -> abs(x[1]), f), maximum(x -> abs(x[2]), f), maximum(x -> abs(x[3]), f))
 _tailrel(c, o, n, M) = maximum(maximum(abs(c[o+k][q]) / max(M[q], floatmin()) for k in n-2:n) for q in 1:3)
 
-# The one access to GSN's radial Y (G-012): (r - r+, Y, dY/dr, X) at r*. GSN offers only Y_solution(r), (Y, dY/dr, X, err)
-# on an abstract Function field, so r is formed here (r - r+ then carries the rounding of r, a relative 1e-16 / (r - r+),
-# see the horizon tolerance in _y_table) and the result type is asserted. Requested from GSN (Claude/notes/
-# 2026-11-20_GSN_Y_rstar接口): Y_rstar(yr, r*) -> (Y, dY/dr, X) with an inferred type and r - r+ taken from r* itself;
-# with it this becomes  z = GSN.Coordinates.horizon_distance_from_rstar(a, xs); Y, Yp, X = GSN.Y_rstar(yr, xs).
-@inline function _y_at_rstar(yr, a, rp, xs)
-    r = GSN.r_from_rstar(a, xs)
-    v = yr.Y_solution(r)::Tuple{ComplexF64,ComplexF64,ComplexF64,Float64}
-    (r - rp, v[1], v[2], v[3])
+# The one access to GSN's radial Y: (r - r+, Y, dY/dr, X) at r*. GSN 0.10 (ISEM 869e816) Y_rstar takes r - r+ from r* itself,
+# so on the ISEM route (s = -2, IN, real omega) Y keeps its precision near the horizon; on other routes (the Riccati fallback)
+# GSN evaluates Y at r = r(r*) and the values carry the rounding of r, a relative 1e-16 / (r - r+) (see _y_table).
+@inline function _y_at_rstar(yr, a, xs)
+    Y, Yp, X = GSN.Y_rstar(yr, xs)
+    (GSN.Coordinates.horizon_distance_from_rstar(a, xs), ComplexF64(Y), ComplexF64(Yp), ComplexF64(X))
 end
+# Y_radial returns a YRadialFunction typed by its solution exactly where Y_rstar keeps the near-horizon precision
+_y_horizon_exact(yr) = !(yr isa GSN.YRadialFunction{Function})
 
 # The radial table holds e^{i Phi} (Y, Y', X e^{-i(omega r* - m phiH)} / (2 sqrt(r^2 + a^2))) with Phi = 2(omega r* - m phiH): near the
 # horizon all three oscillate like e^{-i Phi} (phase velocity 2k, k = omega - m Omega_H), far out like e^{-2 i omega r*}, so the
 # tabulated functions are slowly varying except for the admixture of the other wave near the potential peak.
 _bigphi(omega, m, xs, phiH) = 2 * (omega * xs - m * phiH)
 @inline function _ytriple(yr, a, rp, rm, m, omega, xs)
-    z, Y, Yp, X = _y_at_rstar(yr, a, rp, xs); r = rp + z
+    z, Y, Yp, X = _y_at_rstar(yr, a, xs); r = rp + z
     pH = a / (rp - rm) * log(z / (z + rp - rm)); E = cis(_bigphi(omega, m, xs, pH))
     (Y * E, Yp * E, X * cis(omega * xs - m * pH) / (2 * sqrt(r^2 + a^2)))
 end
@@ -103,13 +102,14 @@ function _y_table(yr, a, nd::SourceNodes, omega, m, cfg::ConvolutionConfig)
     nint = max(1, ceil(Int, (hi - lo) / L))
     used = falses(nint)
     for x in nd.rstar; used[clamp(floor(Int, (x - lo) / L) + 1, 1, nint)] = true; end
-    rp, rm = horizons(a)
+    rp, rm = horizons(a); exact = _y_horizon_exact(yr)
     off = zeros(Int, nint); ns = zeros(Int, nint); c = C3[]; nev = 0
     for q in 1:nint
         used[q] || continue
         a0 = lo + (q - 1) * L; b0 = a0 + L
-        # Y(r) is evaluated at r = r(r*) rounded to Float64, so near the horizon the samples carry a relative scatter ~1e-16 / (r - r+)
-        tol = max(cfg.ytab_tol, 1e-16 / max(GSN.r_from_rstar(a, a0) - rp, floatmin()))
+        # off the ISEM route Y(r) is evaluated at r = r(r*) rounded to Float64, so near the horizon the samples carry a relative
+        # scatter ~1e-16 / (r - r+)
+        tol = exact ? cfg.ytab_tol : max(cfg.ytab_tol, 1e-16 / max(GSN.r_from_rstar(a, a0) - rp, floatmin()))
         farout = GSN.r_from_rstar(a, b0) - rp > 0.01          # beyond the horizon zone the two waves mix
         n = ceil(Int, 20 + (farout ? cfg.ytab_ppw * abs(omega) * L : 0.0)); tprev = Inf
         while true

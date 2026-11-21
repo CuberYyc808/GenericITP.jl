@@ -16,7 +16,7 @@ SpinWeightedSpheroidalHarmonics = "680e17a6-2a17-48fd-ae01-e2b5a643bef0"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 
 [sources]
-# local development checkouts (GSN 0.10 is not registered yet)
+# local development checkouts (GSN 0.10 = ISEM 869e816 and SWSH 1.5 = ArbitraryPrecision 3a9de3e are not registered yet)
 GeneralizedSasakiNakamura = {path = "../GeneralizedSasakiNakamura.jl"}
 SpinWeightedSpheroidalHarmonics = {path = "../SpinWeightedSpheroidalHarmonics.jl"}
 
@@ -24,10 +24,10 @@ SpinWeightedSpheroidalHarmonics = {path = "../SpinWeightedSpheroidalHarmonics.jl
 Elliptic = "1"
 GeneralizedSasakiNakamura = "0.10"
 HDF5 = "0.17"
-KerrGeodesics = "0.5.1"
+KerrGeodesics = "0.5.2"
 OrdinaryDiffEq = "6"
 SpecialFunctions = "2"
-SpinWeightedSpheroidalHarmonics = "1.4.1"
+SpinWeightedSpheroidalHarmonics = "1.5"
 julia = "1.12"
 
 [extras]

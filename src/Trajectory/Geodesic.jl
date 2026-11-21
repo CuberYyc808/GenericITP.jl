@@ -1,4 +1,4 @@
-# Kerr plunge geodesics from KerrGeodesics 0.5.1 (any Q >= 0).
+# Kerr plunge geodesics from KerrGeodesics 0.5.2 (any Q >= 0).
 # lambda = 0 at the radial turning point of the KerrGeodesics plunge member, lambda_H > 0 at the future horizon. The leg
 # lambda < 0 (outgoing, before the turning point) is the time reverse of the "mirror" member: same constants, polar state at
 # lambda = 0 time-reversed. This is the V5 / plunge_ext construction (validated against V5 to 4.5e-11).

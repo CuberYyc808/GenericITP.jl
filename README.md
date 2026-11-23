@@ -35,6 +35,8 @@ using GenericITP
 T  = itp_trajectory(0.9, 0.6, 0.5, 1e-5, 0.2, pi/3)      # (a, e, x, mu, U_a, chi_a): fluxes from the publication table
 crossing(T)                                              # :ingoing or :outgoing
 cycle_fluxes(T)                                          # per-cycle <E'>, <Lz'> against the table (adiabatic side)
+landmarks(T); apocentres(T)                              # Mino times: anchor, light ring, horizon; apocentres of the history
+constants(T, 5.0)                                        # (E, Lz, Q) at Mino time 5; constants(T) of the plunge geodesic
 grid = flux_grid(0.9, 0.5)                               # the model for (a, x), built once and cached
 T64 = itp_trajectory(0.9, 0.6, 0.5, 1e-5, 0.2, pi/3; flux=grid, n_back=64)   # long history
 S  = isso_trajectory(0.9, 0.5, 1e-5, pi/2; flux=grid)                        # e = 0 (ISSO; x = 1 is the ISCO)

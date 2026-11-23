@@ -56,7 +56,7 @@ include("Waveform/Waveform.jl")
 include("Common/IO.jl")
 
 # trajectory
-export AbstractSourceTrajectory, SourceState, source_state, lambda_horizon, lambda_past, constants, landmarks, lambda_at_radius
+export AbstractSourceTrajectory, SourceState, source_state, lambda_horizon, lambda_past, constants, landmarks, apocentres, lambda_at_radius
 export SeparatrixFluxes, separatrix_fluxes, FluxSlice, flux_grid, FluxTable, FluxTable2D, fluxes, norms, ITPModel, anchor_window, read_window, ITPTrajectory, itp_trajectory, trajectory_from_apocentre, crossing, cycle_fluxes
 export gsn_fluxes, build_flux_table, write_flux_table, torus_norms
 export ISSOData, isso_data, isso_data_cached, isso_trajectory, GeodesicTrajectory, plunge_geodesic, photon_ring_radius

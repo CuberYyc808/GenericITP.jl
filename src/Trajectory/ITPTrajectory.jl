@@ -28,6 +28,14 @@ lambda_past(T::ITPTrajectory) = T.λpast
 constants(T::ITPTrajectory) = (E=T.E, Lz=T.L, Q=T.Q)
 "Mino times where the source changes character (they become panel edges of the source nodes); apocentres are in T.info."
 landmarks(T::ITPTrajectory) = (reference=T.info["lambda_ref"], taper_start=T.λtaper, light_ring=T.λLR, horizon=lambda_horizon(T))
+"(E, Lz, Q) at Mino time λ: evolving under radiation reaction on the forced legs, the plunge constants beyond the light ring."
+function constants(T::ITPTrajectory, λ::Real)
+    λ > T.λLR && return constants(T)
+    y = (λ >= T.λsplit || T.backward === nothing) ? T.forward(λ) : T.backward(λ)
+    (E=y[6], Lz=y[7], Q=y[8])
+end
+"Mino times of the apocentres of the history, earliest first; for an eccentric trajectory the last one is the anchor, lambda = 0."
+apocentres(T::ITPTrajectory) = T.info["apocentres"]
 
 function lambda_at_radius(T::ITPTrajectory, r)
     r <= T.rLRstate && return T.λLR + (lambda_at_radius(T.geodesic, r) - T.λKG)

@@ -37,16 +37,18 @@ function default_window(T::ITPTrajectory)
 end
 
 """
-    itp_waveform(T; modes=[(2,2)], lambda_rel, window, source=SourceConfig(), conv=ConvolutionConfig(),
+    itp_waveform(T; modes=[(2,2)], theta_obs=pi/2, phi_obs=0, lambda_rel, window, source=SourceConfig(), conv=ConvolutionConfig(),
                  spec=SpectrumConfig(), ift=IFTConfig(), segments=SegmentConfig(), s=-2, waveform=true)
 
-Waveform modes r h_lm(u)/mu of the trajectory: H = -2 S_lm(theta_obs) Z / omega^2 and h = int H e^{-i omega u} domega.
+Waveform modes r h_lm(u)/mu of the trajectory at the observer direction (theta_obs, phi_obs): H = -2 S_lm(theta_obs) e^{i m phi_obs}
+Z / omega^2 and h = int H e^{-i omega u} domega, so that h_+ - i h_x = sum of the modes.
 The source window ends (w = 1 - eps) at `lambda_rel`; the defaults are `default_window(T)`.
 """
-function itp_waveform(T::AbstractSourceTrajectory; modes=[(2, 2)], s::Int=-2, lambda_rel=nothing, window=nothing,
-        source::SourceConfig=SourceConfig(), conv::ConvolutionConfig=ConvolutionConfig(), spec::SpectrumConfig=SpectrumConfig(),
+function itp_waveform(T::AbstractSourceTrajectory; modes=[(2, 2)], theta_obs=pi / 2, phi_obs=0.0, s::Int=-2, lambda_rel=nothing,
+        window=nothing, source::SourceConfig=SourceConfig(), conv::ConvolutionConfig=ConvolutionConfig(), spec::SpectrumConfig=SpectrumConfig(),
         ift::IFTConfig=IFTConfig(), segments::SegmentConfig=SegmentConfig(),
         source_check_omegas=(0.05, 0.2, 0.5, 1.2, -0.5), waveform::Bool=true)
+    conv = with(conv; theta_obs=Float64(theta_obs), phi_obs=Float64(phi_obs))
     λd, wd = default_window(T)
     λrel = lambda_rel === nothing ? λd : lambda_rel
     wcfg = window === nothing ? wd : window

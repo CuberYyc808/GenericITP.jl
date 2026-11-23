@@ -1,13 +1,14 @@
 # Single-frequency source integral (SN-IBP form, theta dependent), Gauss-Legendre sum over the Mino-time nodes.
 #   I(omega) = -mu sum_i w_i [N^2 What_nn + N Mbar What_nmbar + Mbar^2 What_mbarmbar](r_i, theta_i) e^{i(omega v_i - m psi_i)}
-#   Z = 2 i omega I / B_SN_inc,   H = -2 S(theta_obs) Z / omega^2,   r h(u) = int domega H e^{-i omega u}   (V5 conventions)
+#   Z = 2 i omega I / B_SN_inc,   H = -2 S(theta_obs, phi_obs) Z / omega^2 (S includes e^{i m phi}),   r h(u) = int domega H e^{-i omega u}   (V5 conventions)
 # What = scrA W / phase with scrA = -1; at theta = pi/2 every term reduces to the V5 equatorial kernel. Y, Y', X come from GSN
 # Y_radial (IN), read from piecewise Chebyshev tables in r* that cover every node (bulk and horizon): intervals of length Lint,
 # only those holding nodes are built, the number of points per interval is adaptive (coefficient tail test). S, S' come from
 # one SWSH pass on Chebyshev points in theta, S'' from the angular equation. Everything is Float64 / ComplexF64.
 
 Base.@kwdef struct ConvolutionConfig
-    theta_obs::Float64 = 1.1
+    theta_obs::Float64 = pi / 2           # observer direction (theta_obs, phi_obs); default edge-on
+    phi_obs::Float64 = 0.0
     mu::Float64 = 1.0
     Lint::Float64 = 8.0                    # r* length of a radial table interval
     ytab_tol::Float64 = 1e-13              # Chebyshev tail of a radial interval relative to the interval maximum
@@ -172,7 +173,7 @@ function mode_setup(nd::SourceNodes, s::Int, l::Int, m::Int, omega::Float64; cfg
     a = nd.a
     yr = GSN.Y_radial(s, l, m, a, omega, GSN.IN; cfg.yopts...); lam = yr.mode.lambda
     Bsn = _c(yr.incidence_amplitude / GSN.ConversionFactors.Binc(s, m, a, omega, lam))
-    c = a * omega; sw = SWSH.spin_weighted_spheroidal_harmonic(s, l, m, c); Sobs = _c(sw(cfg.theta_obs, 0.0))
+    c = a * omega; sw = SWSH.spin_weighted_spheroidal_harmonic(s, l, m, c); Sobs = _c(sw(cfg.theta_obs, cfg.phi_obs))
     th_lo, th_hi = extrema(nd.theta); stab = _swsh_table(sw, s, m, c, th_lo, th_hi, cfg)
     ytab = _y_table(yr, a, nd, omega, m, cfg)
     ModeSetup(s, l, m, omega, a, c, yr, Bsn, Sobs, stab, ytab)

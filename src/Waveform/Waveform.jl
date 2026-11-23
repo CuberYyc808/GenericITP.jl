@@ -18,6 +18,9 @@ struct ITPWaveform
     configs::NamedTuple
     timings::Dict{String,Float64}
     provenance::Dict{String,Any}
+    u::Vector{Float64}                 # retarded-time grid shared by all modes
+    hmodes::Vector{Vector{ComplexF64}} # r h_lm(u)/mu at the observer, in the order of `modes` (empty if that mode failed)
+    h::Vector{ComplexF64}              # sum of the modes: r (h_+ - i h_x)/mu at the observer
 end
 
 """
@@ -37,18 +40,19 @@ function default_window(T::ITPTrajectory)
 end
 
 """
-    itp_waveform(T; modes=[(2,2)], theta_obs=pi/2, phi_obs=0, lambda_rel, window, source=SourceConfig(), conv=ConvolutionConfig(),
+    itp_waveform(T; modes=[(2,2)], obs=(pi/2, 0), lambda_rel, window, source=SourceConfig(), conv=ConvolutionConfig(),
                  spec=SpectrumConfig(), ift=IFTConfig(), segments=SegmentConfig(), s=-2, waveform=true)
 
-Waveform modes r h_lm(u)/mu of the trajectory at the observer direction (theta_obs, phi_obs): H = -2 S_lm(theta_obs) e^{i m phi_obs}
-Z / omega^2 and h = int H e^{-i omega u} domega, so that h_+ - i h_x = sum of the modes.
+Waveform modes r h_lm(u)/mu of the trajectory at the observer direction obs = (theta_obs, phi_obs), default edge-on:
+H = -2 S_lm(theta_obs) e^{i m phi_obs} Z / omega^2 and h_lm = int H e^{-i omega u} domega. The result has `wf.u` (retarded time),
+`wf.hmodes[k]` (the k-th requested mode) and their sum `wf.h` = r (h_+ - i h_x)/mu; `wf.modes` keeps the spectra and diagnostics per mode.
 The source window ends (w = 1 - eps) at `lambda_rel`; the defaults are `default_window(T)`.
 """
-function itp_waveform(T::AbstractSourceTrajectory; modes=[(2, 2)], theta_obs=pi / 2, phi_obs=0.0, s::Int=-2, lambda_rel=nothing,
+function itp_waveform(T::AbstractSourceTrajectory; modes=[(2, 2)], obs=(pi / 2, 0.0), s::Int=-2, lambda_rel=nothing,
         window=nothing, source::SourceConfig=SourceConfig(), conv::ConvolutionConfig=ConvolutionConfig(), spec::SpectrumConfig=SpectrumConfig(),
         ift::IFTConfig=IFTConfig(), segments::SegmentConfig=SegmentConfig(),
         source_check_omegas=(0.05, 0.2, 0.5, 1.2, -0.5), waveform::Bool=true)
-    conv = with(conv; theta_obs=Float64(theta_obs), phi_obs=Float64(phi_obs))
+    conv = with(conv; theta_obs=Float64(obs[1]), phi_obs=Float64(obs[2]))
     λd, wd = default_window(T)
     λrel = lambda_rel === nothing ? λd : lambda_rel
     wcfg = window === nothing ? wd : window
@@ -89,6 +93,7 @@ function itp_waveform(T::AbstractSourceTrajectory; modes=[(2, 2)], theta_obs=pi 
         end
         push!(results, ModeResult(s, l, m, R, wf, chk))
     end
+    hmodes = [R.waveform === nothing ? ComplexF64[] : R.waveform.h for R in results]
     ITPWaveform(T, W, nd, times, results, sg, (window=wcfg, source=scfg, conv=conv, spec=spec, ift=ift, segments=segments),
-                timings, provenance())
+                timings, provenance(), u, hmodes, sum((hk for hk in hmodes if !isempty(hk)); init=zeros(ComplexF64, length(u))))
 end

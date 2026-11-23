@@ -41,7 +41,8 @@ grid = flux_grid(0.9, 0.5)                               # the model for (a, x),
 T64 = itp_trajectory(0.9, 0.6, 0.5, 1e-5, 0.2, pi/3; flux=grid, n_back=64)   # long history
 S  = isso_trajectory(0.9, 0.5, 1e-5, pi/2; flux=grid)                        # e = 0 (ISSO; x = 1 is the ISCO)
 S2 = isso_trajectory(0.9, 0.5, 1e-5, pi/2; flux=grid, e=0.01, phase=0.0)     # small e: epicycle on the same model
-wf = itp_waveform(T; modes=[(2, m) for m in -2:2])         # r h_lm/mu at the observer (theta_obs, phi_obs) = (pi/2, 0) (edge-on) by default
+wf = itp_waveform(T; modes=[(2, m) for m in -2:2], obs=(pi/6, 0))   # observer (theta_obs, phi_obs); default (pi/2, 0), edge-on
+wf.u, wf.hmodes[1], wf.h                                 # retarded time, r h_lm/mu of modes[1], and their sum r (h_+ - i h_x)/mu
 save_result("run.h5", wf)
 separatrix_fluxes(SeparatrixFluxes(), 0.9, 0.6, 0.5, 0.01) # (Edot, Ldot, Qdot) at (a, e, x, d)
 ```

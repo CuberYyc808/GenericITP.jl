@@ -41,6 +41,9 @@ function save_result(path::AbstractString, res::ITPWaveform; extra=Dict{String,A
             ts = trajectory_samples(res.trajectory, res.window.start)
             for k in keys(ts); f["trajectory/" * String(k)] = getproperty(ts, k); end
         end
+        f["waveform/obs"] = [res.configs.conv.theta_obs, res.configs.conv.phi_obs]
+        f["waveform/u"] = res.u
+        f["waveform/h"] = hcat(real.(res.h), imag.(res.h))     # sum of the modes; each mode's h_lm is in mode_*/waveform
         for M in res.modes
             g = "mode_s$(M.s)_l$(M.l)_m$(M.m)"; R = M.spectrum
             ws = sort(collect(keys(R.cache))); A = [R.cache[w] for w in ws]

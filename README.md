@@ -6,8 +6,12 @@ waves through merger, ringdown and the late-time tail.
 ```
 src/
 ├── GenericITP.jl      module, includes, exports
-├── Kerr.jl            potentials, osculating orbit, separatrix energy, photon ring
-├── Interface.jl       AbstractSourceTrajectory / SourceState: what the waveform needs from a trajectory
+├── Common/            shared by both parts
+│   ├── Kerr.jl            potentials, osculating orbit, separatrix energy, photon ring
+│   ├── Interface.jl       AbstractSourceTrajectory / SourceState: what the waveform needs from a trajectory
+│   ├── Numerics.jl        small numerical helpers
+│   ├── Provenance.jl      package versions and git commits of a result
+│   └── IO.jl              save_result: one HDF5 file per orbit
 ├── Trajectory/        the trajectory of (a, e, x, mu, U_a, chi_a)
 │   ├── SeparatrixFluxes.jl  publication table of GSN fluxes (data/), nested barycentric interpolation, FluxSlice
 │   ├── FluxTable2D.jl     one model for every e: one-point tables on a grid in e; flux_grid(a, x)

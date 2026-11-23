@@ -4,6 +4,7 @@
 Inspiral-transition-plunge (ITP) of a point particle into a Kerr black hole on a generic (eccentric, inclined) orbit,
 and its gravitational waves through merger, ringdown and the late-time tail.
 
+  Common/      Kerr potentials and separatrix, numerics, the trajectory-waveform interface, provenance, HDF5 output.
   Trajectory/  the ITP trajectory of the six parameters (a, e, x, mu, U_a, chi_a): a forced geodesic driven by the
                orbit-averaged fluxes (radiation profile), anchored at the last apocentre and integrated to both sides,
                joined at the light ring to the KerrGeodesics plunge geodesic; e = 0 from the ISSO.
@@ -28,10 +29,10 @@ const SWSH = SpinWeightedSpheroidalHarmonics
 const GSN = GeneralizedSasakiNakamura
 const DE = OrdinaryDiffEq
 
-include("Numerics.jl")
-include("Kerr.jl")
-include("Interface.jl")
-include("Provenance.jl")
+include("Common/Numerics.jl")
+include("Common/Kerr.jl")
+include("Common/Interface.jl")
+include("Common/Provenance.jl")
 
 include("Trajectory/Geodesic.jl")
 include("Trajectory/FluxTable.jl")
@@ -52,7 +53,7 @@ include("Waveform/Spectrum.jl")
 include("Waveform/IFT.jl")
 include("Waveform/Waveform.jl")
 
-include("IO.jl")
+include("Common/IO.jl")
 
 # trajectory
 export AbstractSourceTrajectory, SourceState, source_state, lambda_horizon, lambda_past, constants, landmarks, lambda_at_radius

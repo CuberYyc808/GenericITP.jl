@@ -86,14 +86,14 @@ function norms(tb::FluxTable2D, d, o, A, L)
 end
 
 """
-    flux_grid(a, x; fluxes=SeparatrixFluxes(), e_nodes=(0.01, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7), mu=1e-5, cache_dir)
+    flux_grid(a, x; fluxes=SeparatrixFluxes(), e_nodes=(0.01, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.8, 0.85, 0.9), mu=1e-5, cache_dir)
 
 The grid model of spin a and inclination x from the publication flux table: one-point tables at e = 0 (circular, no
 radial force) and at `e_nodes` (fluxes from the table, norms from torus averages on their adiabatic paths, both with the
 fluxes of the orbit itself, `fluxes(slice, d, e)`), with the fluxes of the trajectory taken directly from the table. The one-point tables are cached as TOML in `cache_dir` (a few seconds to a few
 minutes each the first time).
 """
-function flux_grid(a, x; fluxes::SeparatrixFluxes=SeparatrixFluxes(), e_nodes=(0.01, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7), mu=1e-5,
+function flux_grid(a, x; fluxes::SeparatrixFluxes=SeparatrixFluxes(), e_nodes=(0.01, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.8, 0.85, 0.9), mu=1e-5,
                    cache_dir=joinpath(default_cache_dir(), "flux_grid"))
     S = FluxSlice(fluxes, a, x)
     d = collect(D_NODES[2:end])

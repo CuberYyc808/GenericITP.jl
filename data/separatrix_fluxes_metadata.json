@@ -14,7 +14,7 @@
     "dataset_kerr_separatrix_gsn.dat": "grid points, one row per point",
     "dataset_kerr_separatrix_gsn_offgrid.dat": "validation, calibration and probe points off the grid",
     "separatrix_fluxes_missing.tsv": "grid points without a result (GSN errors, skipped)",
-    "separatrix_fluxes.csv": "master table read by SeparatrixFluxes.jl: totals infinity+horizon on the phase-1 grid",
+    "separatrix_fluxes.csv": "master table read by SeparatrixFluxes.jl: totals infinity+horizon on the grid nodes (tol = filled: provisional gap fill)",
     "build_summary.json": "row counts of the last build"
   },
   "builder": "dev/build_flux_dataset.py (reads the per-point TOMLs on the Cluster)",
@@ -84,7 +84,7 @@
         0.9
       ]
     },
-    "e_coordinate": "Chebyshev-Lobatto in sqrt(e) per patch; interpolation in e^0.4 of the deficit 1-F/F_u",
+    "e_coordinate": "Chebyshev-Lobatto in sqrt(e) per patch; interpolation in sqrt(e) of the deficit 1-F/F_u, per patch",
     "a_nodes_prograde": {
       "patch1_[0,0.95]": [
         0.08649,

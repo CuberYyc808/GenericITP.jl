@@ -39,7 +39,7 @@ COLS = ['a', 'p', 'e', 'x', 'E_inf', 'E_hor', 'Lz_inf', 'Lz_hor', 'Q_inf', 'Q_ho
         'branch', 'e_grid', 'd', 'p_sep', 'kind', 'tol', 'GSN', 'batch']
 grid, offgrid, bad = {}, [], []
 key = lambda r: (r['branch'], round(r['a'], 6), round(r['x'], 6), round(r['e_grid'], 6), r['d'])
-rank = {'phase1': 0, 'tier1': 1, 'tier2': 1, 'tier3': 1, 'tier1_repair': 2, 'rerun': 3}
+rank = {'phase1': 0, 'tier1': 1, 'tier2': 1, 'tier3': 1, 'tier1_repair': 2, 'rerun': 3, 'rerun_9ecae91': 4}
 
 def take(files, batch_of):
     for f in files:
@@ -58,12 +58,14 @@ take(glob.glob(f'{EXT}/out/tier1/*.toml'), lambda D: 'tier1_repair' if D['label'
 take(glob.glob(f'{EXT}/out/tier2/*.toml'), lambda D: 'tier2')
 take(glob.glob(f'{EXT}/out/tier3/*.toml'), lambda D: 'tier3')
 take(glob.glob(f'{EXT}/out/rerun1/*.toml'), lambda D: 'rerun')        # RR_T*: grid points; RR_<cal label>: off-grid
+take(glob.glob(f'{EXT}/q9ecae91/out/rerun2/*.toml'), lambda D: 'rerun_9ecae91')   # R9_*: errors and skipped points on GSN 9ecae91
 take(glob.glob(f'{EXT}/out/cal/*.toml'), lambda D: 'cal')
 # grid rows whose error was later fixed are not "bad"
-fixed = {r['label'].replace('RR_', '') for r in grid.values() if r['batch'] == 'rerun'}
+fixed = {re.sub(r'^(RR|R9)_', '', r['label']) for r in grid.values() if r['batch'] in ('rerun', 'rerun_9ecae91')}
+fixed |= {'RR_' + l for l in fixed}
 bad = [b for b in bad if b[0] not in fixed]
 # points skipped before they finished (Cuber 2026-11-22: e = 0.9 prograde x >= 0.9 until the GSN fix) have no TOML
-seen = {b[0] for b in bad} | {r['label'] for r in grid.values()}
+seen = {b[0] for b in bad} | {r['label'] for r in grid.values()} | fixed
 if os.path.exists(f'{EXT}/skipped_e09_highx.csv'):
     for l in open(f'{EXT}/skipped_e09_highx.csv').read().split()[1:]:
         lab = l.split(',')[0]

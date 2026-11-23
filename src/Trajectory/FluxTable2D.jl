@@ -96,11 +96,11 @@ minutes each the first time).
 function flux_grid(a, x; fluxes::SeparatrixFluxes=SeparatrixFluxes(), e_nodes=(0.01, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.8, 0.85, 0.9), mu=1e-5,
                    cache_dir=joinpath(default_cache_dir(), "flux_grid"))
     S = FluxSlice(fluxes, a, x)
-    d = collect(D_NODES[2:end])
+    d = filter(<=(0.3), collect(D_NODES[2:end]))   # the one-point tables span d <= 0.3 (beyond, the slice itself is used)
     mkpath(cache_dir)
     tasks = map(vcat(0.0, collect(e_nodes))) do e      # one task per node: the nodes run in parallel with julia -t n
         Threads.@spawn begin
-            file = joinpath(cache_dir, @sprintf("table2_a%.6f_x%+.6f_e%.6f.toml", a, x, e))
+            file = joinpath(cache_dir, @sprintf("table2_a%.6f_x%+.6f_e%.6f_%s.toml", a, x, e, fluxes.tag))   # tag: the flux table's content
             if isfile(file)
                 FluxTable(file)
             else

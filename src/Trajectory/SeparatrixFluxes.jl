@@ -1,18 +1,24 @@
-# The publication table of orbit-averaged GSN fluxes near the separatrix (data/separatrix_fluxes.csv, 18,700 points,
-# 2026-11-20) and its interpolation.
+# The publication table of orbit-averaged GSN fluxes near the separatrix (data/separatrix_fluxes.csv, built from
+# data/dataset_kerr_separatrix_gsn.dat, see data/README_separatrix_fluxes.md) and its interpolation.
 #
-# Grid: prograde (x > 0) and retrograde (x < 0) branches, 9 spins each plus a = 0 (x = 1, by symmetry), per spin 7 or 12
-# Radau nodes in x, 10 Chebyshev-Lobatto nodes in e (sqrt(e)) up to 0.7, and d = p - p_sep(a, e, x) at
-# 0 (the unstable spherical orbit, F_u), 1e-4, ..., 0.3. Fluxes are infinity + horizon, losses positive.
-# Interpolation (barycentric, one direction at a time), as the Python reference prodflux.py:
-#   d: in s = 1/(ln(1/d) + 5), with d = 0 (s = 0) as a node;   e: in e^0.4, of the deficit 1 - F/F_u (ln F_u for F_u);
+# Grid: prograde (x > 0) and retrograde (x < 0) branches plus a = 0 (x = 1, other x by symmetry); per spin 7 or 12 Radau
+# nodes in x; Chebyshev-Lobatto nodes in sqrt(e) on two patches, [0, 0.700067] (10 nodes) and [0.700067, 0.9] (4 nodes);
+# prograde spins Lobatto in -ln(1 - a) on [0, 0.950213] and [0.950213, 0.99], retrograde spins Lobatto in sqrt(1 - a);
+# d = p - p_sep(a, e, x) at D_NODES (d = 0 is the unstable spherical orbit, F_u). Fluxes are infinity + horizon, losses
+# positive.
+# Interpolation (barycentric, one direction at a time, within the patch that holds the point):
+#   d: in s = 1/(ln(1/d) + 5), with d = 0 (s = 0) as a node;   e: in sqrt(e), of the deficit 1 - F/F_u (ln F_u for F_u);
 #   x: ln E, L/E and Q;   a: in -ln(1 - a) (prograde) or sqrt(1 - a) (retrograde), ln E, L/E and Q; a = 0 from symmetry.
-# `separatrix_fluxes` follows the reference order d -> e -> x -> a. A trajectory has fixed (a, x), so `FluxSlice` does the
-# x and a directions once, on the (e, d) node values; it then costs two short interpolations per call. The two orders differ
-# by the interpolation error, ~1e-6.
+# A patch boundary is used only where the table has nodes beyond it (without the high-spin nodes the prograde spins
+# form one patch). `separatrix_fluxes` follows the order d -> e -> x -> a. A trajectory has fixed (a, x), so `FluxSlice`
+# does the x and a directions once, on the (e, d) node values; it then costs two short interpolations per call.
 
-const D_NODES = (0.0, 1e-4, 1e-3, 3e-3, 0.01, 0.03, 0.05, 0.1, 0.2, 0.3)
+const D_NODES = (0.0, 1e-4, 3e-4, 1e-3, 3e-3, 0.01, 0.03, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 1.0)
+const D_BREAKS = ()                    # patch boundaries in d (node values); () = one polynomial in s
+const E_BREAKS = (0.700067,)           # e patches [0, 0.700067], [0.700067, 0.9]
+const A_BREAKS = (0.950213,)           # prograde spin patches [0, 0.950213], [0.950213, 0.99]
 d_coordinate(d) = d <= 0 ? 0.0 : 1 / (log(1 / d) + 5)
+e_coordinate(e) = sqrt(e)
 a_coordinate(a, branch) = branch == 'R' ? sqrt(1 - a) : -log(1 - a)
 
 "Barycentric weights of the nodes X."
@@ -39,13 +45,45 @@ function barycentric(X, w, t, y)
 end
 barycentric(X, Y, t) = barycentric(X, barycentric_weights(X), t, j -> Y[j])
 
-const D_COORDS = d_coordinate.(D_NODES)
-const D_WEIGHTS = Tuple(barycentric_weights(D_COORDS))
+"""
+    Patches(X, B)
+
+Piecewise barycentric interpolation through the sorted nodes X, split at the nodes nearest to the boundaries B (all in
+the interpolation coordinate; a boundary node belongs to both neighbours). A boundary at or beyond the last node is ignored.
+"""
+struct Patches
+    X::Vector{Float64}
+    ranges::Vector{UnitRange{Int}}
+    w::Vector{Vector{Float64}}
+end
+function Patches(X, B)
+    X = collect(Float64, X); cuts = Int[]
+    for b in B
+        i = argmin(abs.(X .- b))
+        1 < i < length(X) && push!(cuts, i)
+    end
+    edges = vcat(1, sort(unique(cuts)), length(X))
+    ranges = [edges[k]:edges[k+1] for k in 1:length(edges)-1]
+    Patches(X, ranges, [barycentric_weights(X[r]) for r in ranges])
+end
+function (P::Patches)(t, y)
+    k = 1
+    while k < length(P.ranges) && t > P.X[last(P.ranges[k])]
+        k += 1
+    end
+    r = P.ranges[k]
+    barycentric(view(P.X, r), P.w[k], t, j -> y(r[j]))
+end
+
+const D_PATCHES = Patches(d_coordinate.(D_NODES), collect(Float64, d_coordinate.(D_BREAKS)))
+e_patches(es) = Patches(e_coordinate.(es), collect(Float64, e_coordinate.(E_BREAKS)))
+a_patches(As, br) = Patches(a_coordinate.(As, br), br == 'P' ? collect(Float64, a_coordinate.(A_BREAKS, br)) : Float64[])
 
 struct SeparatrixFluxes
-    # branch => a => x => e => the 10 values (E, L, Q) at D_NODES
+    # branch => a => x => e => the values (E, L, Q) at D_NODES
     data::Dict{Char,Dict{Float64,Dict{Float64,Dict{Float64,Vector{NTuple{3,Float64}}}}}}
     file::String
+    tag::String                        # content hash of the file (names the cached tables built from it)
 end
 
 default_flux_file() = joinpath(dirname(dirname(@__DIR__)), "data", "separatrix_fluxes.csv")
@@ -59,24 +97,20 @@ function SeparatrixFluxes(file::AbstractString=default_flux_file())
         cell = get!(get!(get!(get!(data, br, Dict()), a, Dict()), x, Dict()), e, fill((NaN, NaN, NaN), length(D_NODES)))
         cell[findfirst(==(d), D_NODES)] = v
     end
-    SeparatrixFluxes(data, String(file))
+    SeparatrixFluxes(data, String(file), string(hash(read(file)); base=16))
 end
 
 # d direction at one grid point
-function _flux_d(V::Vector{NTuple{3,Float64}}, d)
-    d <= 0 && return V[1]
-    X = d_coordinate.(D_NODES); s = d_coordinate(d)
-    ntuple(i -> barycentric(X, [v[i] for v in V], s), 3)
-end
+_flux_d(V::Vector{NTuple{3,Float64}}, d) = d <= 0 ? V[1] : ntuple(i -> D_PATCHES(d_coordinate(d), j -> V[j][i]), 3)
 
 # e direction: F_u by its logarithm, F through the deficit 1 - F/F_u
 function _flux_e(es, Fu, F, e, d)
-    X = es .^ 0.4; t = e^0.4
+    P = e_patches(es); t = e_coordinate(e)
     ntuple(3) do i
         all(f -> f[i] == 0, Fu) && return 0.0
-        fu = exp(barycentric(X, [log(abs(f[i])) for f in Fu], t)) * sign(Fu[1][i])
+        fu = exp(P(t, k -> log(abs(Fu[k][i])))) * sign(Fu[1][i])
         d <= 0 && return fu
-        fu * (1 - barycentric(X, [1 - F[k][i] / Fu[k][i] for k in eachindex(es)], t))
+        fu * (1 - P(t, k -> 1 - F[k][i] / Fu[k][i]))
     end
 end
 
@@ -93,15 +127,15 @@ function _flux_a(br, As, vals, z, a, e, x, d)
         p = 6 + 2e + d; Lorb = p / sqrt(p - 3 - e^2)
         As = vcat(0.0, As); vals = vcat([(z[1], x * z[2], 2(1 - x^2) * Lorb * z[2])], vals)
     end
-    U = [a_coordinate(aa, br) for aa in As]; u = a_coordinate(a, br)
-    E = exp(barycentric(U, [log(abs(v[1])) for v in vals], u))
-    (E, barycentric(U, [v[2] / v[1] for v in vals], u) * E, barycentric(U, [v[3] for v in vals], u))
+    P = a_patches(As, br); u = a_coordinate(a, br)
+    E = exp(P(u, k -> log(abs(vals[k][1]))))
+    (E, P(u, k -> vals[k][2] / vals[k][1]) * E, P(u, k -> vals[k][3]))
 end
 
 """
     separatrix_fluxes(S, a, e, x, d) -> (Edot, Ldot, Qdot)
 
-Orbit-averaged fluxes at separatrix distance d >= 0 (d = 0: unstable spherical orbit), reference order d -> e -> x -> a.
+Orbit-averaged fluxes at separatrix distance d >= 0 (d = 0: unstable spherical orbit), order d -> e -> x -> a.
 """
 function separatrix_fluxes(S::SeparatrixFluxes, a, e, x, d)
     br = x >= 0 ? 'P' : 'R'
@@ -118,15 +152,15 @@ end
     FluxSlice(S, a, x)
 
 The table at fixed (a, x): the x and a directions done on every (e, d) node; `fluxes(slice, d, e)` then interpolates
-in d and e. Beyond the last node (d > 0.3) the values are continued with the tanh blend of the one-point tables.
+in d and e. Beyond the last d node the values are continued with the tanh blend of the one-point tables.
 """
 struct FluxSlice
     a::Float64; x::Float64
     es::Vector{Float64}
-    V::Vector{Vector{NTuple{3,Float64}}}     # per e node, the 10 values at D_NODES
-    Xe::Vector{Float64}; we::Vector{Float64} # e^0.4 of the e nodes and their barycentric weights
+    V::Vector{Vector{NTuple{3,Float64}}}     # per e node, the values at D_NODES
+    Pe::Patches                              # sqrt(e) patches of the e nodes
 end
-FluxSlice(a, x, es, V) = (Xe = es .^ 0.4; FluxSlice(a, x, es, V, Xe, barycentric_weights(Xe)))
+FluxSlice(a, x, es, V) = FluxSlice(a, x, es, V, e_patches(es))
 
 function FluxSlice(S::SeparatrixFluxes, a, x)
     br = x >= 0 ? 'P' : 'R'
@@ -152,13 +186,12 @@ function fluxes(S::FluxSlice, d, e)
         t = 0.05 * tanh((log(d) - log(dmax)) / 0.05)
         return ntuple(i -> F0[i] + (F0[i] - F1[i]) / h * t, 3)
     end
-    # as _flux_d and _flux_e on the slice, with the weights precomputed and no allocation
-    t = clamp(e, 0.0, S.es[end])^0.4; sd = d_coordinate(d); V = S.V
+    t = e_coordinate(clamp(e, 0.0, S.es[end])); sd = d_coordinate(d); V = S.V
     ntuple(3) do i
         all(v -> v[1][i] == 0, V) && return 0.0
-        fu = exp(barycentric(S.Xe, S.we, t, k -> log(abs(V[k][1][i])))) * sign(V[1][1][i])
+        fu = exp(S.Pe(t, k -> log(abs(V[k][1][i])))) * sign(V[1][1][i])
         d <= 0 && return fu
-        Fd(k) = barycentric(D_COORDS, D_WEIGHTS, sd, j -> V[k][j][i])
-        fu * (1 - barycentric(S.Xe, S.we, t, k -> 1 - Fd(k) / V[k][1][i]))
+        Fd(k) = D_PATCHES(sd, j -> V[k][j][i])
+        fu * (1 - S.Pe(t, k -> 1 - Fd(k) / V[k][1][i]))
     end
 end

@@ -82,12 +82,21 @@ plus 36 cells of the prograde high-spin patch; up to 15 `e` nodes and 14 `d` nod
 ## Interpolation (master table)
 
 `separatrix_fluxes.csv` holds the totals (infinity + horizon) on the grid nodes, `branch,a,x,e,d,Edot,Ldot,Qdot,tol`, losses
-positive. `src/Trajectory/SeparatrixFluxes.jl` interpolates it one direction at a time with barycentric Lagrange
-interpolation: `d` in `s`, with `d = 0` as a node; `e` in `e^0.4` on the deficit `1 - F/F_u` (`ln F_u` for `F_u`); `x` on
-`ln E`, `L/E` and `Q`; `a` in `-ln(1 - a)` (prograde) or `sqrt(1 - a)` (retrograde) on `ln E`, `L/E`, `Q`, with the `a = 0` node
-from symmetry. The current master table is the phase-1 grid (10 d nodes, e <= 0.700067, prograde a <= 0.95); it will be
-regenerated from `dataset_kerr_separatrix_gsn.dat` with the extension once the interpolation handles the new d nodes and the
-e and a patches.
+positive; it is built from `dataset_kerr_separatrix_gsn.dat`. `src/Trajectory/SeparatrixFluxes.jl` interpolates it one
+direction at a time with barycentric Lagrange interpolation, within the patch that holds the point: `d` in
+`s = 1/(ln(1/d) + 5)` over all 14 nodes, with `d = 0` as a node; `e` in `sqrt(e)` on the deficit `1 - F/F_u` (`ln F_u` for
+`F_u`), patches [0, 0.700067] and [0.700067, 0.9]; `x` on `ln E`, `L/E` and `Q`; `a` in `-ln(1 - a)` (prograde, patches
+[0, 0.950213] and [0.950213, 0.99]) or `sqrt(1 - a)` (retrograde) on `ln E`, `L/E`, `Q`, with the `a = 0` node from symmetry.
+Beyond `d = 1` the values are continued with a tanh blend in `ln d`.
+
+Version of 2026-11-23 (provisional): base spin range complete in `e` to 0.9 and `d` to 1 (34,034 rows). Grid points still
+being computed (0.8%) are filled by interpolation along `d` (interior `d` nodes) or along `e` (`d = 0` and `d = 1`) and
+carry `tol = filled`. The high-spin prograde patch (a = 0.966563 ... 0.99) is added when its cells are complete; until then
+prograde spins above 0.950213 are extrapolated.
+
+Validation of this version (relative `E` error): the 400 Sobol points median 3.2e-5, 90% 8.9e-5, max 6.4e-4; 72 off-grid
+points with e = 0.766 and 0.828 median 5.0e-4, 90% 1.0e-3, max 5.7e-3 (the largest at retrograde a = 0.99, x ~ 0).
+`sqrt(e)` instead of the earlier `e^0.4` changes the 400-point statistics by less than the GSN tolerance.
 
 ## Known gaps
 

@@ -14,21 +14,21 @@ $(a, x)$ computes and caches the ISSO fluxes (about a minute). Later runs read t
 
 ## Running
 
-From the repository root:
+The notebooks run in your own Julia environment. Add the package and the plotting packages (Printf is a standard library):
 
-```bash
-julia --project=examples -e 'using Pkg; Pkg.instantiate()'
+```julia
+] add GenericITP Plots LaTeXStrings
 ```
 
-then open the notebooks with Jupyter and a Julia kernel (IJulia, installed in your default Julia environment). The kernel
-started by IJulia activates `examples/Project.toml` (`--project=@.`). Several threads make `flux_grid` faster:
+Until GenericITP is registered, add it from a local clone instead: `] dev /path/to/GenericITP.jl`, then `] add Plots LaTeXStrings`.
+GeneralizedSasakiNakamura 0.10 and SpinWeightedSpheroidalHarmonics 1.5 are not registered yet either; they come from the
+package's own `[sources]` (local checkouts next to the GenericITP.jl clone).
+
+Open the notebooks with Jupyter and a Julia kernel (IJulia) that uses that environment. Several threads make `flux_grid`
+faster:
 
 ```bash
-JULIA_NUM_THREADS=4 jupyter lab examples
+JULIA_NUM_THREADS=4 jupyter lab
 ```
-
-`examples/Project.toml` points at the package in the parent folder (`[sources]`); that entry can be removed once GenericITP is
-registered. GeneralizedSasakiNakamura 0.10 and SpinWeightedSpheroidalHarmonics 1.5 are not registered yet: they come from the
-package's own `[sources]` (local checkouts next to this repository).
 
 Units: $G = c = M = 1$; waveforms are $r\,h_{\ell m}/\mu$.

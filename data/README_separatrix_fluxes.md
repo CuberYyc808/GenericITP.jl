@@ -94,8 +94,8 @@ being computed (0.8%) are filled by interpolation along `d` (interior `d` nodes)
 carry `tol = filled`. The high-spin prograde patch (a = 0.966563 ... 0.99) is added when its cells are complete; until then
 prograde spins above 0.950213 are extrapolated.
 
-Validation of this version (relative `E` error): the 400 Sobol points median 3.2e-5, 90% 8.9e-5, max 6.4e-4; 72 off-grid
-points with e = 0.766 and 0.828 median 5.0e-4, 90% 1.0e-3, max 5.7e-3 (the largest at retrograde a = 0.99, x ~ 0).
+Validation of this version (relative `E` error): the 400 Sobol points median 3.2e-5, 90% 8.9e-5, max 6.4e-4; 48 off-grid
+points with e = 0.766 and 0.828 (8 cells, d = 1e-4, 0.01, 0.3) median 6.3e-4, 90% 1.1e-3, max 5.7e-3 (the largest at retrograde a = 0.99, x ~ 0).
 `sqrt(e)` instead of the earlier `e^0.4` changes the 400-point statistics by less than the GSN tolerance.
 
 ## Known gaps

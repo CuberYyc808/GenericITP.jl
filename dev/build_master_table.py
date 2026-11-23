@@ -37,6 +37,13 @@ for _,c in cells.iterrows():
             if len(have)>=len(DN)-3 and 0<k<len(DN)-1 and DN[k-1] in L.index and DN[k+1] in L.index:
                 X=[dc(t) for t in have]
                 v=[bary(X,[L.loc[t][q] for t in have],dc(d)) for q in ('Edot','Ldot','Qdot')]; nfill+=1
+            elif d==0:   # F_u along e: ln E, L/E, Q over the 4 nearest e lines with F_u, in sqrt(e)
+                av=[ee for ee in EN if 0 in lines[ee].index]
+                near=sorted(av,key=lambda ee:abs(ee**0.5-e**0.5))[:4]
+                X=[ee**0.5 for ee in near]
+                E=math.exp(bary(X,[math.log(abs(lines[ee].loc[0].Edot)) for ee in near],e**0.5))
+                v=[E,bary(X,[lines[ee].loc[0].Ldot/lines[ee].loc[0].Edot for ee in near],e**0.5)*E,bary(X,[lines[ee].loc[0].Qdot for ee in near],e**0.5)]
+                efill+=1
             else:   # shape along e: ratio to the nearest present d node of this line, interpolated in sqrt(e) over 4 lines
                 dr=min(have,key=lambda t:abs(dc(t)-dc(d)))
                 av=[ee for ee in EN if ee!=e and d in lines[ee].index and dr in lines[ee].index]

@@ -56,8 +56,9 @@ history runs back through 3 apocentres and the source is switched on over the ea
 horizon-regular azimuth vanish on the future horizon.
 
 Development: depends on local checkouts of GeneralizedSasakiNakamura.jl (0.10) and SpinWeightedSpheroidalHarmonics.jl
-(1.4.1) and on KerrGeodesics 0.5. Tests run on the cluster in the existing Figure 1 environment:
-`JULIA_LOAD_PATH="$ENV:<path>/GenericITP.jl:@stdlib" julia --project=$ENV test/runtests.jl`.
+(1.4.1) and on KerrGeodesics 0.5. `test/runtests.jl` (`Pkg.test()`) is only a load test. The full suite is in `test/full` and
+runs on the cluster in the existing Figure 1 environment, one job per set with `dev/cluster_tests.sh`, or all sets in one
+process: `JULIA_LOAD_PATH="$ENV:<path>/GenericITP.jl:@stdlib" julia --project=$ENV test/full/runtests.jl`.
 
 One-point tables can still be built from direct GSN fluxes: `gsn_fluxes` on the fixed-e family and on the unstable
 spherical orbit, then `build_flux_table` and `write_flux_table` (dev/small_e.jl; dev/flux_point.jl runs one point per

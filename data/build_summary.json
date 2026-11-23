@@ -1,0 +1,35 @@
+{
+ "grid_rows": 37384,
+ "offgrid_rows": 762,
+ "missing_rows": 96,
+ "columns": [
+  "a",
+  "p",
+  "e",
+  "x",
+  "E_inf",
+  "E_hor",
+  "Lz_inf",
+  "Lz_hor",
+  "Q_inf",
+  "Q_hor",
+  "total_modes",
+  "cost",
+  "branch",
+  "e_grid",
+  "d",
+  "p_sep",
+  "kind",
+  "tol",
+  "GSN",
+  "batch"
+ ],
+ "grid_rows_by_batch": {
+  "phase1": 18470,
+  "tier1": 7480,
+  "tier2": 6218,
+  "tier3": 4952,
+  "tier1_repair": 229,
+  "rerun": 35
+ }
+}

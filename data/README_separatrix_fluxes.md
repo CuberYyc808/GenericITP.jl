@@ -15,6 +15,7 @@ GenericITP. The layout follows the LISA 0PA flux datasets: this description, a m
 | `dataset_kerr_separatrix_gsn.dat` | every grid point, one row per point, fluxes at infinity and the horizon kept apart, with metadata |
 | `dataset_kerr_separatrix_gsn_offgrid.dat` | points off the grid (400 Sobol validation points, calibration and probe points), same columns |
 | `separatrix_fluxes_missing.tsv` | grid points without a result yet (GSN errors, skipped points), with the reason |
+| `separatrix_fluxes_bad.tsv` | grid points with an inconsistent GSN result, left out of the master table |
 | `separatrix_fluxes.csv` | master table read by `SeparatrixFluxes` (see below); totals infinity + horizon |
 | `separatrix_fluxes_metadata.json` | the same information as this file, machine readable |
 | `build_summary.json` | row counts of the last build |
@@ -66,7 +67,9 @@ plus 36 cells of the prograde high-spin patch; up to 15 `e` nodes and 14 `d` nod
     recomputed at `tol = 1e-8` (230 points; these rows replace the phase-1 rows);
   - `tier2`: the e patch [0.700067, 0.9] on every cell, 14 d nodes (7,854 points);
   - `tier3`: the prograde spin patch a = 0.966563, 0.985047, 0.99, 12 x nodes, all 13 e nodes, 14 d nodes (6,552 points);
-  - `rerun`: points that failed or hit an n cap, recomputed with 9116fc3 (a fixed larger `nmax` for cap hits).
+  - `rerun`: points that failed or hit an n cap, recomputed with 9116fc3 (a fixed larger `nmax` for cap hits);
+  - `rerun_9ecae91`: GSN errors, skipped points and orphaned points recomputed with GSN 9ecae91 (2026-11-23/24), including
+    30 points computed by the GSN thread with the same version (identical where both exist).
 - Tolerance rule as in phase 1. Each point is one single-core GSN call (`Teukolsky_pointparticle_flux(a, p, e, x; tol)`).
 
 ## Accuracy
@@ -82,25 +85,40 @@ plus 36 cells of the prograde high-spin patch; up to 15 `e` nodes and 14 `d` nod
 ## Interpolation (master table)
 
 `separatrix_fluxes.csv` holds the totals (infinity + horizon) on the grid nodes, `branch,a,x,e,d,Edot,Ldot,Qdot,tol`, losses
-positive; it is built from `dataset_kerr_separatrix_gsn.dat`. `src/Trajectory/SeparatrixFluxes.jl` interpolates it one
-direction at a time with barycentric Lagrange interpolation, within the patch that holds the point: `d` in
-`s = 1/(ln(1/d) + 5)` over all 14 nodes, with `d = 0` as a node; `e` in `sqrt(e)` on the deficit `1 - F/F_u` (`ln F_u` for
+positive; it is built from `dataset_kerr_separatrix_gsn.dat` by `dev/build_master_table.py`, leaving out the points listed in
+`separatrix_fluxes_bad.tsv` (`dev/find_bad_points.py`). `src/Trajectory/SeparatrixFluxes.jl` interpolates it one direction at
+a time with barycentric Lagrange interpolation, within the patch that holds the point: `d` in `s = 1/(ln(1/d) + 5)`, patches
+[0, 0.3] (12 nodes, `d = 0` included) and [0.3, 1] (3 nodes); `e` in `sqrt(e)` on the deficit `1 - F/F_u` (`ln F_u` for
 `F_u`), patches [0, 0.700067] and [0.700067, 0.9]; `x` on `ln E`, `L/E` and `Q`; `a` in `-ln(1 - a)` (prograde, patches
 [0, 0.950213] and [0.950213, 0.99]) or `sqrt(1 - a)` (retrograde) on `ln E`, `L/E`, `Q`, with the `a = 0` node from symmetry.
 Beyond `d = 1` the values are continued with a tanh blend in `ln d`.
 
-Version of 2026-11-23 (provisional): base spin range complete in `e` to 0.9 and `d` to 1 (34,034 rows). Grid points still
-being computed (0.8%) are filled by interpolation along `d` (interior `d` nodes) or along `e` (`d = 0` and `d = 1`) and
-carry `tol = filled`. The high-spin prograde patch (a = 0.966563 ... 0.99) is added when its cells are complete; until then
-prograde spins above 0.950213 are extrapolated.
+Grid points without a usable result (still computing at the last build, GSN errors, or listed as bad) are filled and carry
+`tol = filled`: interior `d` nodes along `d`; `F_u` along `e` (`ln E`, `L/E`, `Q` in `sqrt(e)`); in the high-spin prograde
+patch along `a` from the patch nodes at the same `(x, e, d)`; otherwise by the `d`-shape of the line taken along `e`.
 
-Validation of this version (relative `E` error): the 400 Sobol points median 3.2e-5, 90% 8.9e-5, max 6.4e-4; 48 off-grid
-points with e = 0.766 and 0.828 (8 cells, d = 1e-4, 0.01, 0.3) median 6.3e-4, 90% 1.1e-3, max 5.7e-3 (the largest at retrograde a = 0.99, x ~ 0).
-`sqrt(e)` instead of the earlier `e^0.4` changes the 400-point statistics by less than the GSN tolerance.
+## Validation (relative `E` error of the master table, 2026-11-24 build)
 
-## Known gaps
+| set | points | median | 90% | max |
+|---|---:|---:|---:|---:|
+| 400 Sobol points (phase-1 range) | 400 | 3.3e-5 | 9.0e-5 | 6.4e-4 |
+| off-grid, e = 0.7-0.9, all spins (VE) | 128 | 5.7e-4 | 1.8e-3 | 3.4e-3 |
+| off-grid, prograde a = 0.95-0.99, e <= 0.9 (VA) | 63 | 2.3e-4 | 1.5e-3 | 7.1e-3 |
+| off-grid, e = 0.766 / 0.828 (calibration) | 72 | 5.0e-4 | 1.0e-3 | 5.7e-3 |
 
-`separatrix_fluxes_missing.tsv` lists grid points without a result. As of the last build these are e = 0.9 prograde points
-with x >= 0.93 where GSN (869e816 and 9116fc3) stops with "ISEM GSN log-scaled state is nonfinite" or "recurrence failed:
-coefficient_too_large" (about 10% of that class), points of that class cancelled to save core-hours, and one point with a
-non-finite (l, m) = (45, -44) mode at omega ~ -2.6e-6. They will be recomputed after the GSN fix.
+By `d`: median 4e-5 / 8e-5 / 3e-4 and max 6e-2 / 3e-3 / 7e-3 for `d <= 0.3`, `0.3-0.5`, `0.5-1` (the 6e-2 is a probe at
+`d = 3e-5`, below the smallest positive node, in the retrograde a = 0.99, x ~ 0 corner). Splitting `d` at 0.3 reduced the
+largest errors at `d > 0.5` from 6e-1 to 7e-3. `sqrt(e)` instead of the earlier `e^0.4` changes the 400-point statistics by
+less than the GSN tolerance.
+
+## Known gaps and issues
+
+- `separatrix_fluxes_missing.tsv`: grid points without a result at the last build (still running when the 3-day job limit is
+  reached, or GSN errors). Cuber 2026-11-24: points not finished within the job limit are given up and filled.
+- `separatrix_fluxes_bad.tsv`: points with `status = ok` whose GSN result is inconsistent (horizon flux far larger than the
+  flux at infinity, or `E_inf` jumping along `d`). All are prograde a = 0.985 / 0.99, x = 0.93 / 0.98, e = 0.75 / 0.9: 14 from
+  GSN 9116fc3 and one from 9ecae91 (`E_hor = -3.2e4` with 8 failed horizon modes). Reported to the GSN thread.
+- The slowest points (prograde a >= 0.967, x >= 0.84, e >= 0.66, pericentre close to the horizon) take 25 to more than 45
+  core-hours each; the cost per mode grows with the frequency, so the time grows about as `n_max^2`.
+- Two points (a = 0.945, x = 0.927, d = 1 and a = 0.950, x = 0.981, d = 1, e = 0.9) stopped the l sum at `lmax = 68` with a
+  warning.

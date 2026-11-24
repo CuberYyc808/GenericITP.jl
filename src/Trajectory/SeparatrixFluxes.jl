@@ -7,14 +7,14 @@
 # d = p - p_sep(a, e, x) at D_NODES (d = 0 is the unstable spherical orbit, F_u). Fluxes are infinity + horizon, losses
 # positive.
 # Interpolation (barycentric, one direction at a time, within the patch that holds the point):
-#   d: in s = 1/(ln(1/d) + 5), with d = 0 (s = 0) as a node;   e: in sqrt(e), of the deficit 1 - F/F_u (ln F_u for F_u);
+#   d: in s = 1/(ln(1/d) + 5), patches [0, 0.3] and [0.3, 1], with d = 0 (s = 0) as a node;   e: in sqrt(e), of the deficit 1 - F/F_u (ln F_u for F_u);
 #   x: ln E, L/E and Q;   a: in -ln(1 - a) (prograde) or sqrt(1 - a) (retrograde), ln E, L/E and Q; a = 0 from symmetry.
 # A patch boundary is used only where the table has nodes beyond it (without the high-spin nodes the prograde spins
 # form one patch). `separatrix_fluxes` follows the order d -> e -> x -> a. A trajectory has fixed (a, x), so `FluxSlice`
 # does the x and a directions once, on the (e, d) node values; it then costs two short interpolations per call.
 
 const D_NODES = (0.0, 1e-4, 3e-4, 1e-3, 3e-3, 0.01, 0.03, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 1.0)
-const D_BREAKS = ()                    # patch boundaries in d (node values); () = one polynomial in s
+const D_BREAKS = (0.3,)                # d patches [0, 0.3] (12 nodes) and [0.3, 1] (3 nodes)
 const E_BREAKS = (0.700067,)           # e patches [0, 0.700067], [0.700067, 0.9]
 const A_BREAKS = (0.950213,)           # prograde spin patches [0, 0.950213], [0.950213, 0.99]
 d_coordinate(d) = d <= 0 ? 0.0 : 1 / (log(1 / d) + 5)

@@ -3,66 +3,35 @@ C_P_a0.985000_e0.700000_x+1.000000_d0.001	cal	error	The SWSH eigenvector for (s,
 C_P_a0.990000_e0.300000_x+1.000000_d0.001	cal	error	The SWSH eigenvector for (s, l, m) = (-2, 3, -2), c = 14.856587359173245 cannot be resolved in Float64: the mode is nearly degenerate with a neighbour
 C_P_a0.990000_e0.700000_x+1.000000_d0.001	cal	error	The SWSH eigenvector for (s, l, m) = (-2, 3, -2), c = 14.867487266032452 cannot be resolved in Float64: the mode is nearly degenerate with a neighbour
 C_P_a0.990000_e0.700000_x+1.000000_d0.1	cal	error	The SWSH eigenvector for (s, l, m) = (-2, 3, -2), c = 14.859546028080743 cannot be resolved in Float64: the mode is nearly degenerate with a neighbour
-T2_P_a0.828036_e0.900000_x+0.927210_d0.2	tier2	error	ISEM GSN log-scaled state is nonfinite
-T2_P_a0.894601_e0.900000_x+0.927210_d0.0001	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.894601_e0.900000_x+0.927210_d0.0003	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.894601_e0.900000_x+0.927210_d0.001	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.894601_e0.900000_x+0.927210_d0.003	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.894601_e0.900000_x+0.927210_d0.01	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.894601_e0.900000_x+0.927210_d0.03	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.894601_e0.900000_x+0.927210_d0.1	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.894601_e0.900000_x+0.927210_d0.15	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.894601_e0.900000_x+0.927210_d0.5	tier2	skipped	cancelled before finishing, rerun after the GSN fix
+R9_T2_P_a0.945499_e0.900000_x+0.927210_d0.3	rerun_9ecae91	error	Non-finite flux for mode (s, l, m, n, k) = (2, 72, -67, 232, -4), omega = -0.007525956322405947: E = NaN, L = NaN, Q = NaN
+R9_T3_P_a0.966563_e0.900000_x+0.730033_d1	rerun_9ecae91	error	Non-finite flux for mode (s, l, m, n, k) = (2, 68, -68, 157, 6), omega = 0.00026726641885379637: E = NaN, L = NaN, Q = NaN
+R9_T3_P_a0.966563_e0.900000_x+0.981459_d0.5	rerun_9ecae91	error	Non-finite flux for mode (s, l, m, n, k) = (2, 75, -74, 207, 5), omega = 0.007984265227980325: E = NaN, L = NaN, Q = NaN
+R9_T3_P_a0.985047_e0.900000_x+0.981459_d0.3	rerun_9ecae91	error	Non-finite flux for mode (s, l, m, n, k) = (2, 58, -54, 199, 5), omega = -0.0002527150362439128: E = NaN, L = NaN, Q = NaN
 T2_P_a0.929283_e0.900000_x+0.841277_d0.2	tier2	error	ISEM GSN log-scaled state is nonfinite
-T2_P_a0.929283_e0.900000_x+0.927210_d0.0001	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.929283_e0.900000_x+0.927210_d0.0003	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.929283_e0.900000_x+0.927210_d0.001	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.929283_e0.900000_x+0.927210_d0.003	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.929283_e0.900000_x+0.927210_d0.01	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.929283_e0.900000_x+0.927210_d0.03	tier2	skipped	cancelled before finishing, rerun after the GSN fix
 T2_P_a0.929283_e0.900000_x+0.927210_d0.05	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.929283_e0.900000_x+0.927210_d0.1	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.929283_e0.900000_x+0.927210_d0.15	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.929283_e0.900000_x+0.927210_d0.2	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.929283_e0.900000_x+0.927210_d0.3	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.929283_e0.900000_x+0.981459_d0.2	tier2	error	ISEM GSN log-scaled state is nonfinite
-T2_P_a0.945499_e0.900000_x+0.927210_d0.0001	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.945499_e0.900000_x+0.927210_d0.0003	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.945499_e0.900000_x+0.927210_d0.001	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.945499_e0.900000_x+0.927210_d0.003	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.945499_e0.900000_x+0.927210_d0.01	tier2	skipped	cancelled before finishing, rerun after the GSN fix
 T2_P_a0.945499_e0.900000_x+0.927210_d0.03	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.945499_e0.900000_x+0.927210_d0.05	tier2	skipped	cancelled before finishing, rerun after the GSN fix
 T2_P_a0.945499_e0.900000_x+0.927210_d0.1	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.945499_e0.900000_x+0.927210_d0.15	tier2	skipped	cancelled before finishing, rerun after the GSN fix
 T2_P_a0.945499_e0.900000_x+0.927210_d0.2	tier2	skipped	cancelled before finishing, rerun after the GSN fix
 T2_P_a0.945499_e0.900000_x+0.927210_d0.3	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.945499_e0.900000_x+0.927210_d0.5	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.945499_e0.900000_x+0.927210_d1	tier2	error	ISEM GSN hybrid recurrence failed at x=0.5479887404230436: reason=coefficient_too_large, state_scale=Inf, c0=-0.0 + 0.0im, c1=NaN - 0.0im
-T2_P_a0.945499_e0.900000_x+0.981459_d0.003	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.945499_e0.900000_x+0.981459_d0.15	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.945499_e0.900000_x+0.981459_d0.2	tier2	skipped	cancelled before finishing, rerun after the GSN fix
 T2_P_a0.950213_e0.900000_x+0.841277_d0.5	tier2	error	ISEM GSN log-scaled state is nonfinite
-T2_P_a0.950213_e0.900000_x+0.927210_d0.01	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.950213_e0.900000_x+0.927210_d0.03	tier2	skipped	cancelled before finishing, rerun after the GSN fix
 T2_P_a0.950213_e0.900000_x+0.927210_d0.1	tier2	skipped	cancelled before finishing, rerun after the GSN fix
 T2_P_a0.950213_e0.900000_x+0.927210_d0.2	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.950213_e0.900000_x+0.927210_d0.5	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.950213_e0.900000_x+0.981459_d0.003	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.950213_e0.900000_x+0.981459_d0.01	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.950213_e0.900000_x+0.981459_d0.05	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.950213_e0.900000_x+0.981459_d0.1	tier2	skipped	cancelled before finishing, rerun after the GSN fix
-T2_P_a0.950213_e0.900000_x+0.981459_d0.15	tier2	skipped	cancelled before finishing, rerun after the GSN fix
 T3_P_a0.966563_e0.900000_x+0.730033_d1	tier3	error	ISEM GSN hybrid recurrence failed at x=0.6065174034923511: reason=coefficient_too_large, state_scale=Inf, c0=-0.0 + 0.0im, c1=NaN + NaN*im
+T3_P_a0.966563_e0.900000_x+0.841277_d0.1	tier3	error	ISEM GSN hybrid recurrence failed at x=0.6993585551263655: reason=coefficient_too_large, state_scale=Inf, c0=-0.0 - 0.0im, c1=NaN + NaN*im
+T3_P_a0.966563_e0.900000_x+0.841277_d0.15	tier3	error	ISEM GSN hybrid recurrence failed at x=0.69340590555659: reason=coefficient_too_large, state_scale=Inf, c0=0.0 + 0.0im, c1=NaN - 0.0im
 T3_P_a0.966563_e0.900000_x+0.841277_d0.3	tier3	error	ISEM GSN log-scaled state is nonfinite
+T3_P_a0.966563_e0.900000_x+0.927210_d0.1	tier3	error	ISEM GSN hybrid recurrence failed at x=0.6202603144635435: reason=coefficient_too_large, state_scale=Inf, c0=-0.0 - 0.0im, c1=NaN + 0.0im
+T3_P_a0.966563_e0.900000_x+0.927210_d0.15	tier3	error	ISEM GSN log-scaled state is nonfinite
 T3_P_a0.966563_e0.900000_x+0.927210_d0.2	tier3	error	ISEM GSN log-scaled state is nonfinite
 T3_P_a0.966563_e0.900000_x+0.927210_d0.3	tier3	error	ISEM GSN hybrid recurrence failed at x=0.6223562356321758: reason=coefficient_too_large, state_scale=Inf, c0=0.0 - 0.0im, c1=NaN + 0.0im
 T3_P_a0.966563_e0.900000_x+0.981459_d0.15	tier3	error	ISEM GSN log-scaled state is nonfinite
-T3_P_a0.966563_e0.900000_x+0.981459_d0.2	tier3	error	ISEM GSN hybrid recurrence failed at x=0.6429956250193674: reason=coefficient_too_large, state_scale=Inf, c0=0.0 - 0.0im, c1=-0.0 + NaN*im
 T3_P_a0.966563_e0.900000_x+0.981459_d0.5	tier3	error	ISEM GSN hybrid recurrence failed at x=0.6576454818799315: reason=coefficient_too_large, state_scale=Inf, c0=-0.0 - 0.0im, c1=0.0 + NaN*im
+T3_P_a0.985047_e0.900000_x+0.601728_d0.15	tier3	error	ISEM GSN hybrid recurrence failed at x=0.5896418721238754: reason=coefficient_too_large, state_scale=Inf, c0=-0.0 + 0.0im, c1=NaN + 0.0im
+T3_P_a0.985047_e0.900000_x+0.841277_d0.15	tier3	error	ISEM GSN log-scaled state is nonfinite
 T3_P_a0.985047_e0.900000_x+0.841277_d1	tier3	error	ISEM GSN hybrid recurrence failed at x=0.7284378861738217: reason=coefficient_too_large, state_scale=Inf, c0=-0.0 - 0.0im, c1=NaN + NaN*im
+T3_P_a0.985047_e0.900000_x+0.927210_d0.5	tier3	error	ISEM GSN log-scaled state is nonfinite
 T3_P_a0.985047_e0.900000_x+0.981459_d0.2	tier3	error	ISEM GSN log-scaled state is nonfinite
 T3_P_a0.985047_e0.900000_x+0.981459_d0.3	tier3	error	Non-finite flux for mode (s, l, m, n, k) = (2, 62, -62, 228, 6), omega = 0.0006684656669938215: E = NaN, L = NaN, Q = NaN
 T3_P_a0.990000_e0.900000_x+0.730033_d0.2	tier3	error	ISEM GSN log-scaled state is nonfinite
+T3_P_a0.990000_e0.900000_x+0.927210_d0.5	tier3	error	ISEM GSN log-scaled state is nonfinite
 T3_P_a0.990000_e0.900000_x+0.981459_d0.5	tier3	error	ISEM GSN log-scaled state is nonfinite
-T3_P_a0.990000_e0.900000_x+0.981459_d1	tier3	error	ISEM GSN log-scaled state is nonfinite

@@ -1,8 +1,8 @@
-"""python3 dev/build_master_table.py data/dataset_kerr_separatrix_gsn.dat data/separatrix_fluxes.csv
+"""python3 dev/build_master_table.py data/dataset_kerr_separatrix_gsn.dat data/separatrix_fluxes.csv [data/separatrix_fluxes_bad.tsv]
 
 Master table (totals inf+hor on the grid nodes) from dataset_kerr_separatrix_gsn.dat. Gaps (missing grid points) are filled
 by interpolation along d within their (cell, e) line and flagged with tol = filled; a spin node of the high-spin prograde
-patch is used only if all its cells are complete."""
+patch is filled first along a (from the patch nodes 0.950213 ... 0.99 at the same x, e, d) and dropped only if a node has no data."""
 import sys, numpy as np, pandas as pd, math
 
 def dc(d): return 0.0 if d <= 0 else 1 / (math.log(1 / d) + 5)
@@ -19,13 +19,26 @@ D['Edot']=D.E_inf+D.E_hor; D['Ldot']=D.Lz_inf+D.Lz_hor; D['Qdot']=D.Q_inf+D.Q_ho
 DN=[0,1e-4,3e-4,1e-3,3e-3,0.01,0.03,0.05,0.1,0.15,0.2,0.3,0.5,1.0]
 EN=[0.0,0.000637,0.00958,0.043754,0.119511,0.241077,0.393788,0.545862,0.658484,0.700067,0.747699,0.847665,0.9]
 D=D[D.e_grid.round(6).isin(EN)&D.d.isin(DN)]
+if len(sys.argv) > 3:   # points flagged by dev/find_bad_points.py are treated as missing
+    Bd = pd.read_csv(sys.argv[3], sep='\t')
+    badkeys = set(zip(Bd.branch, Bd.a.round(6), Bd.x.round(6), Bd.e_grid.round(6), Bd.d))
+    keep = [(b, round(a, 6), round(x, 6), round(e, 6), d) not in badkeys for b, a, x, e, d in zip(D.branch, D.a, D.x, D.e_grid, D.d)]
+    print('excluded as bad:', len(D) - sum(keep)); D = D[keep]
 cells=D[['branch','a','x']].drop_duplicates()
 rows=[]; nfill=0; efill=0; dropped=[]
 hp=[0.966563,0.985047,0.99]
+HPN=[0.950213]+hp
+raw={}
+for r in D[(D.branch=='P')&(D.a>0.95)].itertuples():
+    raw[(round(r.a,6),round(r.x,6),round(r.e_grid,6),r.d)]=(r.Edot,r.Ldot,r.Qdot)
+afill=0
+def a_fill(a,x,e,d):
+    av=[(aa,raw[(aa,round(x,6),e,d)]) for aa in HPN if aa!=round(a,6) and (aa,round(x,6),e,d) in raw]
+    if len(av)<3: return None
+    U=[-math.log(1-aa) for aa,_ in av]; u=-math.log(1-a)
+    E=math.exp(bary(U,[math.log(abs(v[0])) for _,v in av],u))
+    return [E, bary(U,[v[1]/v[0] for _,v in av],u)*E, bary(U,[v[2] for _,v in av],u)]
 for _,c in cells.iterrows():
-    if c.branch=='P' and c.a>0.951:
-        n=len(D[(D.branch=='P')&(D.a==c.a)&(D.x==c.x)])
-        if n<len(EN)*len(DN): dropped.append(('P',c.a,c.x,'incomplete high-spin cell',n)); continue
     C=D[(D.branch==c.branch)&(D.a==c.a)&(D.x==c.x)]
     lines={e:C[C.e_grid.round(6)==e].set_index('d') for e in EN}
     for e in EN:
@@ -34,6 +47,9 @@ for _,c in cells.iterrows():
             if d in L.index:
                 r=L.loc[d]; rows.append((c.branch,c.a,c.x,e,d,r.Edot,r.Ldot,r.Qdot,r.tol)); continue
             k=DN.index(d)
+            va=a_fill(c.a,c.x,e,d) if (c.branch=='P' and c.a>0.951) else None
+            if va is not None:
+                rows.append((c.branch,c.a,c.x,e,d,*va,'filled')); afill+=1; continue
             if len(have)>=len(DN)-3 and 0<k<len(DN)-1 and DN[k-1] in L.index and DN[k+1] in L.index:
                 X=[dc(t) for t in have]
                 v=[bary(X,[L.loc[t][q] for t in have],dc(d)) for q in ('Edot','Ldot','Qdot')]; nfill+=1
@@ -76,5 +92,5 @@ with open(out,'w') as f:
     f.write('branch,a,x,e,d,Edot,Ldot,Qdot,tol\n')
     for r in M.itertuples(index=False):
         f.write(f"{r.branch},{r.a:.6f},{r.x:.6f},{r.e:.6f},{r.d:g},{r.Edot!r},{r.Ldot!r},{r.Qdot!r},{r.tol}\n")
-print('rows',len(M),'filled d',nfill,'filled e',efill,'cells',M.groupby(['branch','a','x']).ngroups,'P a nodes',sorted(M[M.branch=='P'].a.unique()))
+print('rows',len(M),'filled d',nfill,'filled e',efill,'filled a',afill,'cells',M.groupby(['branch','a','x']).ngroups,'P a nodes',sorted(M[M.branch=='P'].a.unique()))
 print('dropped',dropped[:20], len(dropped))

@@ -69,7 +69,11 @@ plus 36 cells of the prograde high-spin patch; up to 15 `e` nodes and 14 `d` nod
   - `tier3`: the prograde spin patch a = 0.966563, 0.985047, 0.99, 12 x nodes, all 13 e nodes, 14 d nodes (6,552 points);
   - `rerun`: points that failed or hit an n cap, recomputed with 9116fc3 (a fixed larger `nmax` for cap hits);
   - `rerun_9ecae91`: GSN errors, skipped points and orphaned points recomputed with GSN 9ecae91 (2026-11-23/24), including
-    30 points computed by the GSN thread with the same version (identical where both exist).
+    30 points computed by the GSN thread with the same version (identical where both exist), plus one point computed by the
+    GSN thread with 9ecae91 and `tail_levin = false`;
+  - `rerun_7154833`: the points still missing or inconsistent on 2026-11-24, recomputed with GSN 7154833 (default
+    `tail_levin = :auto`, trapezoid unless the grid exceeds `Nmax`; 4 threads for the slowest), job limit 9 h 50 min,
+    frozen 2026-11-25 08:20 UTC. Also 10 n-cap check points with 3x `nmax` (`RN_`).
 - Tolerance rule as in phase 1. Each point is one single-core GSN call (`Teukolsky_pointparticle_flux(a, p, e, x; tol)`).
 
 ## Accuracy
@@ -97,27 +101,38 @@ Grid points without a usable result (still computing at the last build, GSN erro
 `tol = filled`: interior `d` nodes along `d`; `F_u` along `e` (`ln E`, `L/E`, `Q` in `sqrt(e)`); in the high-spin prograde
 patch along `a` from the patch nodes at the same `(x, e, d)`; otherwise by the `d`-shape of the line taken along `e`.
 
-## Validation (relative `E` error of the master table, 2026-11-24 build)
+## Validation (relative `E` error of the master table, frozen 2026-11-25)
 
 | set | points | median | 90% | max |
 |---|---:|---:|---:|---:|
 | 400 Sobol points (phase-1 range) | 400 | 3.3e-5 | 9.0e-5 | 6.4e-4 |
 | off-grid, e = 0.7-0.9, all spins (VE) | 128 | 5.7e-4 | 1.8e-3 | 3.4e-3 |
-| off-grid, prograde a = 0.95-0.99, e <= 0.9 (VA) | 63 | 2.3e-4 | 1.5e-3 | 7.1e-3 |
+| off-grid, prograde a = 0.95-0.99, e <= 0.9 (VA) | 64 | 2.2e-4 | 2.1e-3 | 7.1e-3 |
 | off-grid, e = 0.766 / 0.828 (calibration) | 72 | 5.0e-4 | 1.0e-3 | 5.7e-3 |
 
-By `d`: median 4e-5 / 8e-5 / 3e-4 and max 6e-2 / 3e-3 / 7e-3 for `d <= 0.3`, `0.3-0.5`, `0.5-1` (the 6e-2 is a probe at
-`d = 3e-5`, below the smallest positive node, in the retrograde a = 0.99, x ~ 0 corner). Splitting `d` at 0.3 reduced the
-largest errors at `d > 0.5` from 6e-1 to 7e-3. `sqrt(e)` instead of the earlier `e^0.4` changes the 400-point statistics by
-less than the GSN tolerance.
+Julia (`SeparatrixFluxes.jl`) and the Python reference agree to 4e-15; `FluxSlice` and the nested order agree to 7e-7.
+Splitting `d` at 0.3 reduced the largest errors at `d > 0.5` from 6e-1 to 7e-3. `sqrt(e)` instead of the earlier `e^0.4`
+changes the 400-point statistics by less than the GSN tolerance.
+
+Frozen state: 40,586 grid rows, of which 30 carry `tol = filled` (grid points without a finished run at the freeze and
+the points of `separatrix_fluxes_bad.tsv`).
 
 ## Known gaps and issues
 
 - `separatrix_fluxes_missing.tsv`: grid points without a result at the last build (still running when the 3-day job limit is
   reached, or GSN errors). Cuber 2026-11-24: points not finished within the job limit are given up and filled.
 - `separatrix_fluxes_bad.tsv`: points with `status = ok` whose GSN result is inconsistent (horizon flux far larger than the
-  flux at infinity, or `E_inf` jumping along `d`). All are prograde a = 0.985 / 0.99, x = 0.93 / 0.98, e = 0.75 / 0.9: 14 from
-  GSN 9116fc3 and one from 9ecae91 (`E_hor = -3.2e4` with 8 failed horizon modes). Reported to the GSN thread.
+  flux at infinity, or `E_inf` jumping along `d`). All are prograde a = 0.985 / 0.99, x = 0.84-0.98, e = 0.9, pericentre
+  close to the horizon. At the freeze 9 come from GSN 9116fc3 and one from 7154833 (a = 0.99, x = 0.981, d = 0.15,
+  `E_hor = -2.9e5`); 9ecae91 and 7154833 recomputed most of the earlier ones correctly. Reported to the GSN thread.
+- n-sum truncation: 457 points (mostly e = 0.85 / 0.9 at low spin or near polar) reached the automatic `nmax` cap. Six of ten
+  check points recomputed with 3x `nmax` (GSN 7154833) changed `E` by 7e-5, 5e-4, 1.1e-3, 1.4e-3, 3.0e-3 and 8.2e-3 (median
+  1.2e-3, the largest at a = 0.086, x = 0.015, e = 0.9); these six now carry the recomputed values. The other cap points are
+  not recomputed; their `E` may be low by about 1e-3 (up to ~1e-2 near the pole at e = 0.9).
+- Old tail-Levin m-tail shortcut: 6,061 grid points computed with GSN versions before 7154833 started tail Levin at some n
+  shell (`r_tail_levin_start_*` set; mostly e = 0.85 / 0.9), which may have dropped part of the later shells. The size is
+  being measured by the GSN thread with a reference point; until then these points are kept. The six n-cap checks above also
+  include this effect (all six had tail Levin in the old run).
 - The slowest points (prograde a >= 0.967, x >= 0.84, e >= 0.66, pericentre close to the horizon) take 25 to more than 45
   core-hours each; the cost per mode grows with the frequency, so the time grows about as `n_max^2`.
 - Two points (a = 0.945, x = 0.927, d = 1 and a = 0.950, x = 0.981, d = 1, e = 0.9) stopped the l sum at `lmax = 68` with a

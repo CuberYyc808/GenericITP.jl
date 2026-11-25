@@ -39,7 +39,7 @@ COLS = ['a', 'p', 'e', 'x', 'E_inf', 'E_hor', 'Lz_inf', 'Lz_hor', 'Q_inf', 'Q_ho
         'branch', 'e_grid', 'd', 'p_sep', 'kind', 'tol', 'GSN', 'batch']
 grid, offgrid, bad = {}, [], []
 key = lambda r: (r['branch'], round(r['a'], 6), round(r['x'], 6), round(r['e_grid'], 6), r['d'])
-rank = {'valid_ext': -1, 'phase1': 0, 'tier1': 1, 'tier2': 1, 'tier3': 1, 'tier1_repair': 2, 'rerun': 3, 'rerun_9ecae91': 4}
+rank = {'valid_ext': -1, 'phase1': 0, 'tier1': 1, 'tier2': 1, 'tier3': 1, 'tier1_repair': 2, 'rerun': 3, 'rerun_9ecae91': 4, 'rerun_7154833': 5}
 
 def take(files, batch_of):
     for f in files:
@@ -60,10 +60,12 @@ take(glob.glob(f'{EXT}/out/tier3/*.toml'), lambda D: 'tier3')
 take(glob.glob(f'{EXT}/out/rerun1/*.toml'), lambda D: 'rerun')        # RR_T*: grid points; RR_<cal label>: off-grid
 take(glob.glob(f'{EXT}/q9ecae91/out/rerun2_gsnside/*.toml'), lambda D: 'rerun_9ecae91')   # same points computed by the GSN thread
 take(glob.glob(f'{EXT}/q9ecae91/out/rerun2/*.toml'), lambda D: 'rerun_9ecae91')   # R9_*: errors and skipped points on GSN 9ecae91
+take(glob.glob(f'{EXT}/q7154833_t1/out/rerun3/*.toml') + glob.glob(f'{EXT}/q7154833_t4/out/rerun3/*.toml')
+     + glob.glob(f'{EXT}/q7154833_ncheck/out/ncheck/*.toml'), lambda D: 'rerun_7154833')   # RA_*: unfinished/error/bad points, RN_*: n-cap check (3x nmax)
 take(glob.glob(f'{EXT}/out/cal/*.toml'), lambda D: 'cal')
 take(glob.glob(f'{EXT}/q9ecae91/out/valid_ext/*.toml'), lambda D: 'valid_ext')   # off-grid validation of the extension (VE: e 0.7-0.9, VA: a 0.95-0.99)
 # grid rows whose error was later fixed are not "bad"
-fixed = {re.sub(r'^(RR|R9)_', '', r['label']) for r in grid.values() if r['batch'] in ('rerun', 'rerun_9ecae91')}
+fixed = {re.sub(r'^(RR|R9|RA|RN)_', '', r['label']) for r in grid.values() if r['batch'] in ('rerun', 'rerun_9ecae91', 'rerun_7154833')}
 fixed |= {'RR_' + l for l in fixed}
 bad = [b for b in bad if b[0] not in fixed]
 # points skipped before they finished (Cuber 2026-11-22: e = 0.9 prograde x >= 0.9 until the GSN fix) have no TOML

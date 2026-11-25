@@ -1,16 +1,11 @@
 branch	a	x	e_grid	d	GSN	batch	reason
-P	0.985047	0.92721	0.9	0.1	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
-P	0.985047	0.92721	0.9	0.15	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
-P	0.985047	0.92721	0.9	0.3	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
-P	0.985047	0.981459	0.747699	0.03	9116fc3	tier3	E_inf jump along d (1.52 in ln)
-P	0.985047	0.981459	0.9	0.1	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
-P	0.985047	0.981459	0.9	0.5	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
+P	0.985047	0.92721	0.9	0.05	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
+P	0.99	0.841277	0.9	0.03	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
+P	0.99	0.841277	0.9	0.2	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
+P	0.99	0.92721	0.9	0.0001	9116fc3	tier3	E_inf jump along d (0.19 in ln)
+P	0.99	0.92721	0.9	0.05	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
+P	0.99	0.92721	0.9	0.1	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
 P	0.99	0.92721	0.9	0.2	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
-P	0.99	0.981459	0.747699	0.03	9116fc3	tier3	E_inf jump along d (1.70 in ln)
-P	0.99	0.981459	0.9	0.03	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
-P	0.99	0.981459	0.9	0.05	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
-P	0.99	0.981459	0.9	0.1	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
-P	0.99	0.981459	0.9	0.15	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
-P	0.99	0.981459	0.9	0.2	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
-P	0.99	0.981459	0.9	0.3	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
-P	0.99	0.981459	0.9	1.0	9ecae91	rerun_9ecae91	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
+P	0.99	0.981459	0.9	0.001	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
+P	0.99	0.981459	0.9	0.003	9116fc3	tier3	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0
+P	0.99	0.981459	0.9	0.15	7154833	rerun_7154833	horizon flux |E_hor/E_inf| > 0.3 or E_inf <= 0

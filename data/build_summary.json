@@ -1,7 +1,7 @@
 {
- "grid_rows": 40446,
- "offgrid_rows": 953,
- "missing_rows": 36,
+ "grid_rows": 40567,
+ "offgrid_rows": 954,
+ "missing_rows": 21,
  "columns": [
   "a",
   "p",
@@ -28,10 +28,11 @@
   "valid_ext": 0,
   "phase1": 18470,
   "tier1": 7480,
-  "tier2": 7514,
-  "tier3": 6431,
+  "tier2": 7510,
+  "tier3": 6459,
   "tier1_repair": 229,
-  "rerun": 35,
-  "rerun_9ecae91": 287
+  "rerun": 34,
+  "rerun_9ecae91": 306,
+  "rerun_7154833": 79
  }
 }

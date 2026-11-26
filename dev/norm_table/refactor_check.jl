@@ -1,7 +1,7 @@
 # build_flux_table after the split into table_rates / NormData / assemble_table reproduces a table of the grid run.
 using GenericITP, Printf
 dir = ARGS[1]; tag = SeparatrixFluxes().tag; out = mktempdir()
-for (a, x, e) in ((0.9, 0.5, 0.3), (0.5, -0.7, 0.0), (0.828036, 1.0, 0.1))
+for (a, x, e) in ((0.894601, 0.112144, 0.3), (0.527633, 0.560268, 0.0), (0.828036, 1.0, 0.1))
     grid = flux_grid(a, x; norms=nothing, e_nodes=(e == 0 ? () : (e,)), cache_dir=out)
     new = grid.tables[end]
     old = FluxTable(joinpath(dir, @sprintf("table2_a%.6f_x%+.6f_e%.6f_%s.toml", a, x, e, tag)))

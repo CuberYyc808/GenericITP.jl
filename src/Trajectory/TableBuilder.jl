@@ -128,6 +128,7 @@ The adiabatic path into the separatrix point of `tb`: dC/ds = F(d(C)) (or `sourc
 given) from C(p_s + dmin, e_s, x_s), sampled at nd
 log-spaced separatrix distances from dmin up to dmax. For a nearly circular separatrix point the fixed-e fluxes drive the
 backward path to e = 0 before dmax; the path then ends there (eccentricity 1e-6) and the table covers d up to that point.
+At high e and spin the path becomes unbound (E = 1) before dmax and ends there likewise.
 """
 function adiabatic_path(tb::FluxTable, dmin, dmax, nd; source=nothing)
     so = tb.separatrix; a = tb.a
@@ -135,16 +136,21 @@ function adiabatic_path(tb::FluxTable, dmin, dmax, nd; source=nothing)
     dist(C) = separatrix_distance(tb, osculating_orbit(a, C[1], C[2], C[3]))
     ecc(C) = (o = osculating_orbit(a, C[1], C[2], C[3]); o === nothing ? -1.0 : o.e)
     flux(C) = source === nothing ? fluxes(tb, dist(C)) : source(dist(C), max(ecc(C), 0.0))
-    rhs!(dC, C, p, s) = (F = flux(C); dC[1] = F[1]; dC[2] = F[2]; dC[3] = tb.equatorial ? 0.0 : F[3]; nothing)
+    # past E = 1 (high e and spin: the backward path becomes unbound before d_max) the path stops
+    function rhs!(dC, C, p, s)
+        C[1] >= 1 && (dC .= 0.0; return nothing)
+        F = flux(C); dC[1] = F[1]; dC[2] = F[2]; dC[3] = tb.equatorial ? 0.0 : F[3]; nothing
+    end
     if Float64(so["e_s"]) == 0                       # e_s = 0: the path is the circular (spherical) family at x_s itself
         d = exp.(range(log(dmin), log(dmax); length=nd))
         return d, [collect(constants_pex(a, separatrix_p(tb, 0.0) + dk, 0.0, Float64(so["x_s"]))) for dk in d]
     end
     circular = false
     reach = DE.ContinuousCallback((C, s, i) -> dist(C) - dmax * (1 + 1e-7), DE.terminate!)
-    cb = circular ? DE.CallbackSet(reach) : DE.CallbackSet(reach, DE.ContinuousCallback((C, s, i) -> ecc(C) - 1e-6, nothing, DE.terminate!))
+    bound = DE.ContinuousCallback((C, s, i) -> 1 - 1e-9 - C[1], DE.terminate!)
+    cb = circular ? DE.CallbackSet(reach, bound) : DE.CallbackSet(reach, bound, DE.ContinuousCallback((C, s, i) -> ecc(C) - 1e-6, nothing, DE.terminate!))
     sol = DE.solve(DE.ODEProblem(rhs!, C0, (0.0, 1e6)), DE.Vern9(); reltol=1e-12, abstol=1e-15, callback=cb)
-    ok(s) = (C = sol(s); dist(C) > 0 && (circular || ecc(C) > 2e-6))
+    ok(s) = (C = sol(s); C[1] < 1 - 1e-8 && dist(C) > 0 && (circular || ecc(C) > 2e-6))
     send = sol.t[end]
     if !ok(send)                              # the last valid point: bisect back from the end
         lo, hi = 0.0, send

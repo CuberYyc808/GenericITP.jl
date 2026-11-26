@@ -197,6 +197,64 @@ function norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; so
 end
 
 """
+    NormData
+
+The norms of a one-point table at its nodes ld = ln d (d from d_min to the end of the adiabatic path): N_E, N_L, k_R, the
+matching law below d_min (Nu, G, c) and the node values of the (e, x) correction (e_path, x_path, c_e (3), c_x (3)), or
+`nothing` for an equatorial circular table. With the rates of the table it determines the FluxTable (`assemble_table`);
+the precomputed norm table stores it for every grid point.
+"""
+struct NormData
+    ld::Vector{Float64}
+    NE::Vector{Float64}; NL::Vector{Float64}; kR::Vector{Float64}
+    Nu::NTuple{2,Float64}; GN::NTuple{2,Float64}; cN::Float64
+    corr::Union{Nothing,NTuple{8,Vector{Float64}}}     # e_path, x_path, c_e E/L/R, c_x E/L/R
+end
+
+"The cheap part of a one-point table: separatrix constants, p_s(e) grid, rate splines and separatrix law."
+function table_rates(a, e_s, x_s, d_nodes, F_nodes, F_u; separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing)
+    eq = abs(x_s) == 1
+    if separatrix === nothing
+        ps = KG.kerr_geo_separatrix(a, e_s, x_s); Es, Ls, Qs = constants_pex(a, ps, e_s, x_s)
+        sep = Dict{String,Any}("e_s" => e_s, "x_s" => x_s, "p_s" => ps, "E_s" => Es, "L_s" => Ls, "Q_s" => Qs)
+    else                                       # reproduce an existing table: its separatrix constants and p_s(e) grid
+        sep = separatrix
+    end
+    if eg === nothing
+        eg = collect(range(max(e_s - 0.05, 0.0), e_s + 0.1; length=61)); pg = [KG.kerr_geo_separatrix(a, e, x_s) for e in eg]
+    end
+    xr = log.(Float64.(d_nodes)); rate = ntuple(k -> cubic_spline(xr, Float64[F[k] for F in F_nodes]), 3)
+    Lj = -xr[1]; G = zeros(3); c = zeros(3)
+    for k in 1:3
+        F_u[k] == 0 && continue
+        Fj = rate[k].c[4, 1]; sj = rate[k].c[3, 1]                     # value and slope dF/dln d at the first node
+        G[k] = G_sep === nothing ? (F_u[k] - Fj)^2 / (-sj) : G_sep[k]; c[k] = G[k] / (F_u[k] - Fj) - Lj
+    end
+    (a=a, eq=eq, sep=sep, eg=eg, pg=pg, rate=rate, seplaw=SepLaw(Tuple(Float64.(F_u)), Tuple(G), Tuple(c)))
+end
+
+"The FluxTable of the rates `R` (`table_rates`) and the norms `N`."
+function assemble_table(R, N::NormData; radial_force=true, file="", correction=nothing)
+    ld = N.ld; L1 = -ld[1]; cN = N.cN; GN = N.GN
+    normlaw = NormLaw(N.Nu, GN, (cN, cN))
+    norm = (cubic_spline(ld, N.NE; left=-GN[1] / (L1 + cN)^2, right=:natural),
+            cubic_spline(ld, N.NL; left=-GN[2] / (L1 + cN)^2, right=:natural),
+            cubic_spline(ld, radial_force ? N.kR : zeros(length(ld)); left=0.0, right=:natural))
+    corr = correction !== nothing ? correction : N.corr === nothing ? nothing : NormCorrection(log(3e-4), log(2e-3), cubic_spline(ld, N.corr[1]), cubic_spline(ld, N.corr[2]),
+        ntuple(j -> cubic_spline(ld, N.corr[2+j]), 3), ntuple(j -> cubic_spline(ld, N.corr[5+j]), 3))
+    FluxTable(R.a, R.eq, R.sep, R.eg, R.pg, R.rate, 0.05, norm, R.seplaw, normlaw, corr, file)
+end
+
+"The NormData of a FluxTable (node values of its splines)."
+function NormData(tb::FluxTable)
+    nodes(p) = vcat(p.c[4, :], p(p.x[end]))
+    C = tb.correction
+    corr = C === nothing ? nothing : (nodes(C.epath), nodes(C.xpath), nodes.(C.ce)..., nodes.(C.cx)...)
+    NormData(copy(tb.norm[1].x), nodes(tb.norm[1]), nodes(tb.norm[2]), nodes(tb.norm[3]), tb.normlaw.Nu, tb.normlaw.G,
+             tb.normlaw.c[1], corr)
+end
+
+"""
     build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4, dmax=0.3, nd=40, file="")
 
 FluxTable of the separatrix point (a, e_s, x_s) from GSN fluxes `F_nodes` (one (F_E, F_L, F_Q) per node of the fixed-e
@@ -209,27 +267,10 @@ itself instead of those of the fixed-e family.
 """
 function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4, dmax=0.3, nd=40, file="",
                           separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing, radial_force=true, source=nothing)
-    eq = abs(x_s) == 1
-    if separatrix === nothing
-        ps = KG.kerr_geo_separatrix(a, e_s, x_s); Es, Ls, Qs = constants_pex(a, ps, e_s, x_s)
-        sep = Dict{String,Any}("e_s" => e_s, "x_s" => x_s, "p_s" => ps, "E_s" => Es, "L_s" => Ls, "Q_s" => Qs)
-    else                                       # reproduce an existing table: its separatrix constants and p_s(e) grid
-        sep = separatrix; ps, Es, Ls, Qs = (Float64(sep[k]) for k in ("p_s", "E_s", "L_s", "Q_s"))
-    end
-    if eg === nothing
-        eg = collect(range(max(e_s - 0.05, 0.0), e_s + 0.1; length=61)); pg = [KG.kerr_geo_separatrix(a, e, x_s) for e in eg]
-    end
-    # rates and the separatrix law
-    xr = log.(Float64.(d_nodes)); rate = ntuple(k -> cubic_spline(xr, Float64[F[k] for F in F_nodes]), 3)
-    Lj = -xr[1]; G = zeros(3); c = zeros(3)
-    for k in 1:3
-        F_u[k] == 0 && continue
-        Fj = rate[k].c[4, 1]; sj = rate[k].c[3, 1]                     # value and slope dF/dln d at the first node
-        G[k] = G_sep === nothing ? (F_u[k] - Fj)^2 / (-sj) : G_sep[k]; c[k] = G[k] / (F_u[k] - Fj) - Lj
-    end
-    seplaw = SepLaw(Tuple(Float64.(F_u)), Tuple(G), Tuple(c))
+    R = table_rates(a, e_s, x_s, d_nodes, F_nodes, F_u; separatrix=separatrix, eg=eg, pg=pg, G_sep=G_sep)
+    eq = R.eq; sep = R.sep; ps, Es, Ls, Qs = (Float64(sep[k]) for k in ("p_s", "E_s", "L_s", "Q_s"))
     flat = ntuple(k -> PPoly([log(dmin), log(dmax)], reshape([0.0, 0.0, 0.0, 1.0], 4, 1)), 3)   # norms 1 while the path is built
-    tb0 = FluxTable(a, eq, sep, eg, pg, rate, 0.05, flat, seplaw, nothing, nothing, file)
+    tb0 = FluxTable(a, eq, sep, R.eg, R.pg, R.rate, 0.05, flat, R.seplaw, nothing, nothing, file)
     # norms on the path
     dd, path = adiabatic_path(tb0, dmin, dmax, nd; source=source); ld = log.(dd)
     if e_s == 0                                 # circular family: polar averages; N is even in e, so only the x correction
@@ -254,13 +295,10 @@ function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4
         end
         Nu = (s1 / sw, s2 / sw)
     end
-    L1 = -ld[1]; cN = c[1]
+    L1 = -ld[1]; cN = R.seplaw.c[1]
     GN = ((Nu[1] - tn[1].NE) * (L1 + cN), (Nu[2] - tn[1].NL) * (L1 + cN))
-    normlaw = NormLaw(Tuple(Float64.(Nu)), GN, (cN, cN))
-    norm = (cubic_spline(ld, [z.NE for z in tn]; left=-GN[1] / (L1 + cN)^2, right=:natural),
-            cubic_spline(ld, [z.NL for z in tn]; left=-GN[2] / (L1 + cN)^2, right=:natural),
-            cubic_spline(ld, radial_force ? [z.kR for z in tn] : zeros(nd); left=0.0, right=:natural))
-    FluxTable(a, eq, sep, eg, pg, rate, 0.05, norm, seplaw, normlaw, corr, file)
+    N = NormData(ld, [z.NE for z in tn], [z.NL for z in tn], [z.kR for z in tn], Tuple(Float64.(Nu)), GN, cN, nothing)
+    assemble_table(R, N; radial_force=radial_force, file=file, correction=corr)
 end
 
 _pp_dict(p::PPoly) = Dict("x" => p.x, "c" => [p.c[k, :] for k in 1:4])

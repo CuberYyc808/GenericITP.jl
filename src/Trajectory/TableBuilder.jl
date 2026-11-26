@@ -215,7 +215,9 @@ struct NormData
     NE::Vector{Float64}; NL::Vector{Float64}; kR::Vector{Float64}
     Nu::NTuple{2,Float64}; GN::NTuple{2,Float64}; cN::Float64
     corr::Union{Nothing,NTuple{8,Vector{Float64}}}     # e_path, x_path, c_e E/L/R, c_x E/L/R
+    averages::Union{Nothing,NTuple{3,Vector{Float64}}} # a_E, a_Q, a_R (torus_norms), from which k_R follows with the rates
 end
+NormData(ld, NE, NL, kR, Nu, GN, cN, corr) = NormData(ld, NE, NL, kR, Nu, GN, cN, corr, nothing)
 
 "The cheap part of a one-point table: separatrix constants, p_s(e) grid, rate splines and separatrix law."
 function table_rates(a, e_s, x_s, d_nodes, F_nodes, F_u; separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing)
@@ -248,7 +250,7 @@ function assemble_table(R, N::NormData; radial_force=true, file="", correction=n
             cubic_spline(ld, radial_force ? N.kR : zeros(length(ld)); left=0.0, right=:natural))
     corr = correction !== nothing ? correction : N.corr === nothing ? nothing : NormCorrection(log(3e-4), log(2e-3), cubic_spline(ld, N.corr[1]), cubic_spline(ld, N.corr[2]),
         ntuple(j -> cubic_spline(ld, N.corr[2+j]), 3), ntuple(j -> cubic_spline(ld, N.corr[5+j]), 3))
-    FluxTable(R.a, R.eq, R.sep, R.eg, R.pg, R.rate, 0.05, norm, R.seplaw, normlaw, corr, file)
+    FluxTable(R.a, R.eq, R.sep, R.eg, R.pg, R.rate, 0.05, norm, R.seplaw, normlaw, corr, file; averages=N.averages)
 end
 
 "The NormData of a FluxTable (node values of its splines)."
@@ -257,7 +259,7 @@ function NormData(tb::FluxTable)
     C = tb.correction
     corr = C === nothing ? nothing : (nodes(C.epath), nodes(C.xpath), nodes.(C.ce)..., nodes.(C.cx)...)
     NormData(copy(tb.norm[1].x), nodes(tb.norm[1]), nodes(tb.norm[2]), nodes(tb.norm[3]), tb.normlaw.Nu, tb.normlaw.G,
-             tb.normlaw.c[1], corr)
+             tb.normlaw.c[1], corr, tb.averages)
 end
 
 """
@@ -303,7 +305,8 @@ function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4
     end
     L1 = -ld[1]; cN = R.seplaw.c[1]
     GN = ((Nu[1] - tn[1].NE) * (L1 + cN), (Nu[2] - tn[1].NL) * (L1 + cN))
-    N = NormData(ld, [z.NE for z in tn], [z.NL for z in tn], [z.kR for z in tn], Tuple(Float64.(Nu)), GN, cN, nothing)
+    av = e_s == 0 ? nothing : ([z.aE for z in tn], [z.aQ for z in tn], [z.aR for z in tn])
+    N = NormData(ld, [z.NE for z in tn], [z.NL for z in tn], [z.kR for z in tn], Tuple(Float64.(Nu)), GN, cN, nothing, av)
     assemble_table(R, N; radial_force=radial_force, file=file, correction=corr)
 end
 
@@ -313,7 +316,9 @@ _pp_dict(p::PPoly) = Dict("x" => p.x, "c" => [p.c[k, :] for k in 1:4])
 function write_flux_table(file, tb::FluxTable)
     D = Dict{String,Any}("a" => tb.a, "x0_table" => Float64(tb.separatrix["x_s"]),
         "rates" => Dict("blend_D" => tb.blend, "ppoly" => Dict("E" => _pp_dict(tb.rate[1]), "L" => _pp_dict(tb.rate[2]), "Q" => _pp_dict(tb.rate[3]))),
-        "norms" => Dict("ppoly" => Dict("NE" => _pp_dict(tb.norm[1]), "NL" => _pp_dict(tb.norm[2]), "kR" => _pp_dict(tb.norm[3]))),
+        "norms" => merge(Dict{String,Any}("ppoly" => Dict("NE" => _pp_dict(tb.norm[1]), "NL" => _pp_dict(tb.norm[2]), "kR" => _pp_dict(tb.norm[3]))),
+                         tb.averages === nothing ? Dict{String,Any}() :
+                         Dict{String,Any}("averages" => Dict("aE" => tb.averages[1], "aQ" => tb.averages[2], "aR" => tb.averages[3]))),
         "separatrix" => Dict("e" => tb.eg, "p_s" => tb.pg), "separatrix_orbit" => tb.separatrix)
     L = tb.seplaw; L === nothing || (D["sep_law"] = Dict("Fu" => collect(L.Fu), "G" => collect(L.G), "c" => collect(L.c), "d_join" => exp(tb.x1)))
     N = tb.normlaw; N === nothing || (D["norm_law"] = Dict("Nu" => collect(N.Nu), "G" => collect(N.G), "c" => collect(N.c), "d_join" => exp(tb.nx1)))

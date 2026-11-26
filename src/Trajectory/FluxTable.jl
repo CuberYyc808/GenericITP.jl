@@ -52,6 +52,7 @@ struct FluxTable
     normlaw::Union{Nothing,NormLaw}
     correction::Union{Nothing,NormCorrection}
     file::String
+    averages::Union{Nothing,NTuple{3,Vector{Float64}}}   # node values of the torus averages a_E, a_Q, a_R that k_R is made of
 end
 
 _t3(v) = (Float64(v[1]), Float64(v[2]), Float64(v[3]))
@@ -79,17 +80,18 @@ function FluxTable(file::AbstractString)
     end
     FluxTable(Float64(T["a"]), abs(Float64(T["x0_table"])) == 1, T["separatrix_orbit"],
         Float64.(T["separatrix"]["e"]), Float64.(T["separatrix"]["p_s"]), rate, Float64(R["blend_D"]),
-        norm, seplaw, normlaw, correction, String(file))
+        norm, seplaw, normlaw, correction, String(file);
+        averages=haskey(N, "averages") ? (Float64.(N["averages"]["aE"]), Float64.(N["averages"]["aQ"]), Float64.(N["averages"]["aR"])) : nothing)
 end
 
 "Table from its parts; the end values and slopes of the rate splines are derived here."
 function FluxTable(a, equatorial, separatrix, eg, pg, rate::NTuple{3,PPoly}, blend, norm::NTuple{3,PPoly}, seplaw, normlaw,
-                   correction, file)
+                   correction, file; averages=nothing)
     x = rate[1].x; n = length(x); h = x[n] - x[n-1]
     FluxTable(a, equatorial, separatrix, eg, pg, rate, blend, x[1], x[n],
         ntuple(k -> rate[k].c[4, 1], 3), ntuple(k -> rate[k].c[3, 1], 3),
         ntuple(k -> rate[k](x[n]), 3), ntuple(k -> slope(rate[k], n - 1, h), 3),
-        norm, norm[1].x[1], norm[1].x[end], seplaw, normlaw, correction, file)
+        norm, norm[1].x[1], norm[1].x[end], seplaw, normlaw, correction, file, averages)
 end
 
 "p_s(e), linear in the table's e grid."

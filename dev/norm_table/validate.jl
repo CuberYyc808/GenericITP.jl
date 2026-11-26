@@ -4,7 +4,9 @@
 using GenericITP, Printf
 pts, dir, file = ARGS
 NT = NormTable(file)
-for l in filter(l -> !startswith(l, "branch"), readlines(pts))
+rows = filter(l -> !startswith(l, "branch"), readlines(pts))
+haskey(ENV, "SLURM_ARRAY_TASK_ID") && (rows = rows[parse(Int, ENV["SLURM_ARRAY_TASK_ID"]) + 1:parse(Int, ENV["SLURM_ARRAY_TASK_ID"]) + 1])   # one point per array task
+for l in rows
     br, as, xs = split(l, ','); a, x = parse(Float64, as), parse(Float64, xs)
     direct = flux_grid(a, x; norms=nothing, cache_dir=dir)                 # reads the built tables
     interp = flux_grid(a, x; norms=NT)

@@ -56,11 +56,11 @@ function _norm_node(v, nd)
 end
 
 "The interpolated NormNode of (a, x) at the e node e_s."
-function norm_node(NT::NormTable, a, x, e_s)
+function norm_node(NT::NormTable, a, x, e_s; xmin=0.0)
     br = x >= 0 ? 'P' : 'R'
     As = sort(collect(keys(NT.data[br])))
     vals = map(As) do aa
-        xs = sort(collect(keys(NT.data[br][aa]))); V = [_norm_vector(NT.data[br][aa][xx][e_s]) for xx in xs]
+        xs = sort(filter(xx -> abs(xx) >= xmin, collect(keys(NT.data[br][aa])))); V = [_norm_vector(NT.data[br][aa][xx][e_s]) for xx in xs]
         length(xs) == 1 ? V[1] : [barycentric(xs, [v[i] for v in V], x) for i in eachindex(V[1])]
     end
     z = NT.data['Z'][0.0][1.0][e_s]; nd = size(z.V, 1)

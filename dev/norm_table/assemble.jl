@@ -9,7 +9,7 @@ io = open(out, "w"); il = open(replace(out, ".csv" => "_laws.csv"), "w")
 hdr = "# Precomputed norms of the flux model (GenericITP flux_grid one-point tables), flux table tag $tag.\n" *
       "# Per grid (branch, a, x) of data/separatrix_fluxes.csv and e node e_s: node k of the adiabatic path at ln d.\n"
 write(io, hdr, "branch,a,x,e_s,k,ln_d,", join(G.NORM_COLUMNS, ","), ",aE,aQ,aR\n")
-write(il, hdr, "branch,a,x,e_s,d_end,Nu_E,Nu_L,G_E,G_L,c_N\n")
+write(il, hdr, "branch,a,x,e_s,d_end,Nu_E,Nu_L,G_E,G_L,c_N,r0_over_rp\n")
 for l in filter(l -> !startswith(l, "branch"), readlines(pts))
     br, as, xs = split(l, ','); a, x = parse(Float64, as), parse(Float64, xs)
     for e in es
@@ -22,7 +22,9 @@ for l in filter(l -> !startswith(l, "branch"), readlines(pts))
             v = (N.NE[k], N.NL[k], N.kR[k], (c[k] for c in C)..., av...)
             @printf(io, "%s,%s,%s,%.6f,%d,%.15g,%s\n", br, as, xs, e, k, N.ld[k], join((@sprintf("%.12g", y) for y in v), ","))
         end
-        @printf(il, "%s,%s,%s,%.6f,%.15g,%.15g,%.15g,%.15g,%.15g,%.15g\n", br, as, xs, e, exp(N.ld[end]), N.Nu..., N.GN..., N.cN)
+        sp = tb.separatrix; Es, Ls, ps = Float64(sp["E_s"]), Float64(sp["L_s"]), Float64(sp["p_s"])
+        ratio = (2 - 2a * Es / Ls) / (ps / (1 + e))                       # where R_L vanishes, relative to the pericentre
+        @printf(il, "%s,%s,%s,%.6f,%.15g,%.15g,%.15g,%.15g,%.15g,%.15g,%.10g\n", br, as, xs, e, exp(N.ld[end]), N.Nu..., N.GN..., N.cN, ratio)
     end
 end
 close(io); close(il)

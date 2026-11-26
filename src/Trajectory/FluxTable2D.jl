@@ -86,52 +86,32 @@ function norms(tb::FluxTable2D, d, o, A, L)
 end
 
 """
-    flux_grid(a, x; fluxes=SeparatrixFluxes(), norms=default_norms(), e_nodes, mu=1e-5, cache_dir)
+    flux_grid(a, x; fluxes=SeparatrixFluxes(), e_nodes, mu=1e-5, resolution=(256, 16), cache_dir)
 
 The grid model of spin a and inclination x from the publication flux table: one-point tables at e = 0 (circular, no
 radial force) and at `e_nodes` (fluxes from the table, norms from torus averages on their adiabatic paths, both with the
 fluxes of the orbit itself, `fluxes(slice, d, e)`), with the fluxes of the trajectory taken directly from the table.
-
-The norms come from the precomputed norm table (`NormTable`, interpolated to (a, x); about a second; `kw` go to
-`norm_node`). With `norms=nothing`, outside the table's spin range, and for the e nodes the table does not cover (near-polar
-retrograde orbits, e_s = 0.9 paths that reach E = 1; see NormTable.jl) the one-point tables are built here instead and
-cached as TOML in `cache_dir` (minutes per table the first time).
+The tables are built here, the e nodes and the path nodes of each in parallel (`julia -t n`; about half a minute on one
+thread), and cached as TOML in `cache_dir`. `resolution` is the (psi, chi) grid of the torus averages (see `torus_norms`).
 """
-function flux_grid(a, x; fluxes::SeparatrixFluxes=SeparatrixFluxes(), norms=default_norms(),
-                   e_nodes=(0.01, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.8, 0.85, 0.9), mu=1e-5,
-                   cache_dir=joinpath(default_cache_dir(), "flux_grid"), kw...)
+function flux_grid(a, x; fluxes::SeparatrixFluxes=SeparatrixFluxes(), e_nodes=(0.01, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.8, 0.85, 0.9), mu=1e-5,
+                   resolution=(256, 16), cache_dir=joinpath(default_cache_dir(), "flux_grid"))
     S = FluxSlice(fluxes, a, x)
     d = filter(<=(0.3), collect(D_NODES[2:end]))   # the one-point tables span d <= 0.3 (beyond, the slice itself is used)
-    rates(e) = table_rates(a, e, x, d, [GenericITP.fluxes(S, di, e) for di in d], collect(GenericITP.fluxes(S, 0.0, e)))
-    nodes = vcat(0.0, collect(e_nodes))
-    interp = Dict{Float64,FluxTable}()               # e nodes from the norm table; the others are built below
-    if norms !== nothing && in_norm_table(norms, a, x)
-        nodes = norms.es
-        for e in nodes
-            n = singular_ratio(a, max(e, 1e-6), x) < get(kw, :ratio, SINGULAR_RATIO) ? norm_node(norms, a, x, e; kw...) : nothing
-            n === nothing || (interp[e] = assemble_table(rates(e), NormData(n, e, x, S); radial_force=e > 0))
-        end
-        length(interp) == length(nodes) && return FluxTable2D(FluxTable[interp[e] for e in nodes]; source=S)
-    end
     mkpath(cache_dir)
-    tasks = map(filter(e -> !haskey(interp, e), nodes)) do e      # one task per node: run in parallel with julia -t n
+    tasks = map(vcat(0.0, collect(e_nodes))) do e      # one task per node: the nodes run in parallel with julia -t n
         Threads.@spawn begin
             file = joinpath(cache_dir, @sprintf("table2_a%.6f_x%+.6f_e%.6f_%s.toml", a, x, e, fluxes.tag))   # tag: the flux table's content
             if isfile(file)
                 FluxTable(file)
             else
                 tb = build_flux_table(a, e, x, d, [GenericITP.fluxes(S, di, e) for di in d], collect(GenericITP.fluxes(S, 0.0, e));
-                                      mu=mu, radial_force=e > 0, file=file,
+                                      mu=mu, radial_force=e > 0, file=file, resolution=resolution,
                                       source=(dd, ee) -> GenericITP.fluxes(S, dd, min(ee, S.es[end])))   # the path of e_s = 0.9 runs to larger e
                 write_flux_table(file, tb)
                 tb
             end
         end
     end
-    built = Dict(zip(filter(e -> !haskey(interp, e), nodes), FluxTable[fetch(t) for t in tasks]))
-    FluxTable2D(FluxTable[haskey(interp, e) ? interp[e] : built[e] for e in nodes]; source=S)
+    FluxTable2D(FluxTable[fetch(t) for t in tasks]; source=S)
 end
-
-const _NORMS = Ref{Union{Nothing,NormTable}}(nothing)
-"The shipped norm table, read once per session (nothing when the data file is absent)."
-default_norms() = (_NORMS[] === nothing && isfile(default_norm_file()) && (_NORMS[] = NormTable()); _NORMS[])

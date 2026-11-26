@@ -44,16 +44,18 @@ function gsn_fluxes(a, p, e, x; tol=1e-6, kw...)
 end
 
 """
-    torus_norms(tb, mu, E, L, Q; source=nothing, n1=4096, n2=64) -> (N_E, N_L, k_R, p, e)
+    torus_norms(tb, mu, E, L, Q; source=nothing, n1=256, n2=16) -> (N_E, N_L, k_R, p, e, a_E, a_Q, a_R, rates)
 
 Torus averages of the loss profiles, N = <s T_t>/<T_t>, and the radial-force constant k_R that makes the averaged Lz'
 of Eq. (24) equal to the flux (Eq. 25), on the osculating orbit of (E, Lz, Q). Uniform grids in the radial phase
-psi (r = p/(1 + e cos psi)) and the polar phase chi, weighted by dlambda = dpsi dchi / (psi' chi').
+psi (r = p/(1 + e cos psi)) and the polar phase chi, weighted by dlambda = dpsi dchi / (psi' chi'). The integrands are
+smooth and periodic, so the trapezoidal sums converge exponentially: 256 x 16 agrees with 8192 x 128 to 1e-13 in N and
+1e-11 in k_R from e = 0.05 to 0.9 and a up to 0.99 (dev/norm_table/torus_convergence.jl, 2026-11-26).
 The fluxes are those of the orbit itself, `source(d, e)`, when a source is given (else the table's, at its own e_s):
 k_R balances <Lz'> against the Lz and Q fluxes together, so both must belong to the same orbit. With the table's fluxes
 the Q flux of e_s sits on an orbit of another e, and at a = 0 that leaves k_R dependent on x, ~ (1 - x^2).
 """
-function torus_norms(tb::FluxTable, mu, E, L, Q; source=nothing, n1=4096, n2=64)
+function torus_norms(tb::FluxTable, mu, E, L, Q; source=nothing, n1=256, n2=16)
     a = tb.a; o = osculating_orbit(a, E, L, Q); p, e, r3, r4 = o.p, o.e, o.r3, o.r4
     A, bzp, bzm = polar_amplitude(a, E, L, Q)
     d = separatrix_distance(tb, o)
@@ -172,29 +174,27 @@ function adiabatic_path(tb::FluxTable, dmin, dmax, nd; source=nothing)
 end
 
 "First-order dependence of the norms on (e, x) off the adiabatic path: e at fixed d (p moving with p_s(e)), x at fixed (p, e)."
-function norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; source=nothing, resolution=(4096, 64))
+function norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; source=nothing, resolution=(256, 16))
     nd = length(dd)
     ep = [z.e for z in tn]; xp = [eq ? 1.0 : inclination_x(a, C...) for C in path]
     lnN(p, e, x) = (z = torus_norms(tb0, mu, constants_pex(a, p, e, x)...; source=source, n1=resolution[1], n2=resolution[2]); (log(z.NE), log(z.NL), z.kR))
-    ce = NTuple{3,Float64}[]; cx = NTuple{3,Float64}[]
-    for k in 1:nd
+    function node(k)                           # (c_e, c_x) at path node k; the nodes run in parallel
         d, p, e, x = dd[k], tn[k].p, ep[k], xp[k]
         he = min(1e-3, e / 2)
         if he > 1e-7
             up = lnN(KG.kerr_geo_separatrix(a, e + he, x_s) + d, e + he, x); dn = lnN(KG.kerr_geo_separatrix(a, e - he, x_s) + d, e - he, x)
-            push!(ce, ntuple(j -> (up[j] - dn[j]) / 2he, 3))
+            cek = ntuple(j -> (up[j] - dn[j]) / 2he, 3)
         else                                   # (nearly) circular: one-sided
             he = 1e-6
             up = lnN(KG.kerr_geo_separatrix(a, e + he, x_s) + d, e + he, x); dn = lnN(KG.kerr_geo_separatrix(a, e, x_s) + d, e, x)
-            push!(ce, ntuple(j -> (up[j] - dn[j]) / he, 3))
+            cek = ntuple(j -> (up[j] - dn[j]) / he, 3)
         end
-        if eq
-            push!(cx, (0.0, 0.0, 0.0))
-        else
-            hx = 1e-5; up = lnN(p, e, x + hx); dn = lnN(p, e, x - hx)
-            push!(cx, ntuple(j -> (up[j] - dn[j]) / 2hx, 3))
-        end
+        eq && return (cek, (0.0, 0.0, 0.0))
+        hx = 1e-5; up = lnN(p, e, x + hx); dn = lnN(p, e, x - hx)
+        (cek, ntuple(j -> (up[j] - dn[j]) / 2hx, 3))
     end
+    cc = fetch.([Threads.@spawn(node(k)) for k in 1:nd])
+    ce = [c[1] for c in cc]; cx = [c[2] for c in cc]
     if !radial_force                           # no radial force: k_R and its corrections are zero (k_R is 0/0 at e = 0)
         ce = [(v[1], v[2], 0.0) for v in ce]; cx = [(v[1], v[2], 0.0) for v in cx]
     end
@@ -274,7 +274,7 @@ separatrix (as `fluxes(FluxSlice, d, e)`), makes the adiabatic path and the toru
 itself instead of those of the fixed-e family. `resolution = (n1, n2)` is the (psi, chi) grid of the torus averages.
 """
 function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4, dmax=0.3, nd=40, file="",
-                          separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing, radial_force=true, source=nothing, resolution=(4096, 64))
+                          separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing, radial_force=true, source=nothing, resolution=(256, 16))
     R = table_rates(a, e_s, x_s, d_nodes, F_nodes, F_u; separatrix=separatrix, eg=eg, pg=pg, G_sep=G_sep)
     eq = R.eq; sep = R.sep; ps, Es, Ls, Qs = (Float64(sep[k]) for k in ("p_s", "E_s", "L_s", "Q_s"))
     flat = ntuple(k -> PPoly([log(dmin), log(dmax)], reshape([0.0, 0.0, 0.0, 1.0], 4, 1)), 3)   # norms 1 while the path is built
@@ -285,7 +285,7 @@ function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4
         tn = [circular_norms(a, eq, ps + dd[k], path[k]...) for k in 1:nd]
         corr = eq ? nothing : circular_x_correction(a, x_s, ps, dd, ld)
     else
-        tn = [torus_norms(tb0, mu, C...; source=source, n1=resolution[1], n2=resolution[2]) for C in path]
+        tn = fetch.([Threads.@spawn(torus_norms(tb0, mu, C...; source=source, n1=resolution[1], n2=resolution[2])) for C in path])   # nodes in parallel
         corr = norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; source=source, resolution=resolution)
     end
     # matching law of the norms below d_min: shape on the unstable orbit at r_u

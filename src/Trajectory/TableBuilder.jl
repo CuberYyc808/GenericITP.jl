@@ -82,7 +82,7 @@ function torus_norms(tb::FluxTable, mu, E, L, Q; source=nothing, n1=4096, n2=64)
     NE = sE_ / sw; NL = sL_ / sw
     sp = -(rE / NE) * aE - (tb.equatorial ? 0.0 : (rQ / NL) * aQ)
     sr = 2rE / NE * aR
-    (NE=NE, NL=NL, kR=(rL * sw - sp) / sr, p=p, e=e)
+    (NE=NE, NL=NL, kR=(rL * sw - sp) / sr, p=p, e=e, aE=aE / sw, aQ=aQ / sw, aR=aR / sw, rates=(rE, rL, rQ))
 end
 
 """

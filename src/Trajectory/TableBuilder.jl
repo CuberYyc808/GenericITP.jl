@@ -172,10 +172,10 @@ function adiabatic_path(tb::FluxTable, dmin, dmax, nd; source=nothing)
 end
 
 "First-order dependence of the norms on (e, x) off the adiabatic path: e at fixed d (p moving with p_s(e)), x at fixed (p, e)."
-function norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; source=nothing)
+function norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; source=nothing, resolution=(4096, 64))
     nd = length(dd)
     ep = [z.e for z in tn]; xp = [eq ? 1.0 : inclination_x(a, C...) for C in path]
-    lnN(p, e, x) = (z = torus_norms(tb0, mu, constants_pex(a, p, e, x)...; source=source); (log(z.NE), log(z.NL), z.kR))
+    lnN(p, e, x) = (z = torus_norms(tb0, mu, constants_pex(a, p, e, x)...; source=source, n1=resolution[1], n2=resolution[2]); (log(z.NE), log(z.NL), z.kR))
     ce = NTuple{3,Float64}[]; cx = NTuple{3,Float64}[]
     for k in 1:nd
         d, p, e, x = dd[k], tn[k].p, ep[k], xp[k]
@@ -271,10 +271,10 @@ the radial-force constant k_R, which is independent of it at linear order. k_R g
 force is the only freedom left to fix <Lz'> and it acts through u_r^2 ~ e^2); `radial_force=false` sets it to zero, so
 that Lz' follows from the mass shell alone, as on the e = 0 branch. `source(d, e)`, the fluxes of any orbit near the
 separatrix (as `fluxes(FluxSlice, d, e)`), makes the adiabatic path and the torus averages use the fluxes of the orbit
-itself instead of those of the fixed-e family.
+itself instead of those of the fixed-e family. `resolution = (n1, n2)` is the (psi, chi) grid of the torus averages.
 """
 function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4, dmax=0.3, nd=40, file="",
-                          separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing, radial_force=true, source=nothing)
+                          separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing, radial_force=true, source=nothing, resolution=(4096, 64))
     R = table_rates(a, e_s, x_s, d_nodes, F_nodes, F_u; separatrix=separatrix, eg=eg, pg=pg, G_sep=G_sep)
     eq = R.eq; sep = R.sep; ps, Es, Ls, Qs = (Float64(sep[k]) for k in ("p_s", "E_s", "L_s", "Q_s"))
     flat = ntuple(k -> PPoly([log(dmin), log(dmax)], reshape([0.0, 0.0, 0.0, 1.0], 4, 1)), 3)   # norms 1 while the path is built
@@ -285,8 +285,8 @@ function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4
         tn = [circular_norms(a, eq, ps + dd[k], path[k]...) for k in 1:nd]
         corr = eq ? nothing : circular_x_correction(a, x_s, ps, dd, ld)
     else
-        tn = [torus_norms(tb0, mu, C...; source=source) for C in path]
-        corr = norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; source=source)
+        tn = [torus_norms(tb0, mu, C...; source=source, n1=resolution[1], n2=resolution[2]) for C in path]
+        corr = norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; source=source, resolution=resolution)
     end
     # matching law of the norms below d_min: shape on the unstable orbit at r_u
     ru = e_s == 0 ? ps : separatrix_energy(a, Ls, Qs, ps / (1 + e_s), Es)[2]    # e_s = 0: r_u is the ISSO (triple root)

@@ -115,7 +115,7 @@ function flux_grid(a, x; fluxes::SeparatrixFluxes=SeparatrixFluxes(), norms=defa
             else
                 tb = build_flux_table(a, e, x, d, [GenericITP.fluxes(S, di, e) for di in d], collect(GenericITP.fluxes(S, 0.0, e));
                                       mu=mu, radial_force=e > 0, file=file,
-                                      source=(dd, ee) -> GenericITP.fluxes(S, dd, ee))
+                                      source=(dd, ee) -> GenericITP.fluxes(S, dd, min(ee, S.es[end])))   # the path of e_s = 0.9 runs to larger e
                 write_flux_table(file, tb)
                 tb
             end

@@ -228,10 +228,19 @@ function isso_trajectory(a, x, mu, chi_a; e=0.0, phase=0.0, isso::ISSOData=isso_
     e > 0 && (y0 = add_epicycle!(y0, C, A, phase))
     Mrun = flux === nothing ? CircularDeviation(C, I) : M
     R = circular_run(Mrun, st.λ0, y0, I.rI)
-    for _ in 1:6                                    # r(lambda) and the constants do not depend on chi (e = 0): shift chi0
-        d = mod(R.sol(R.crossings[end])[3] - chi_a + pi, 2pi) - pi
+    # chi_0 such that chi = chi_a at the reference point. r(lambda) and the constants do not depend on chi, which follows
+    # chi' = sqrt(bzp) sqrt(1 - k2 sin^2 chi), k2 = bzm / bzp ~ 1e-2. Its uniform phase psi = chi - k2 sin(2 chi) / 8 (first order
+    # in k2) advances by an amount that does not depend on chi_0, so chi_0 is corrected by a shift of psi_0: the error shrinks by
+    # ~1e-5 per run (3 runs). A shift of chi itself gains only a factor ~k2 / 2 per run (5-7 runs).
+    k2(y) = (pa = polar_amplitude(a, y[6], y[7], y[8]); pa[3] / pa[2])
+    upsi(χ, m) = χ - m * sin(2χ) / 8
+    for _ in 1:6
+        yI = R.sol(R.crossings[end]); mI = k2(yI)
+        d = mod(upsi(yI[3], mI) - upsi(chi_a, mI) + pi, 2pi) - pi
         abs(d) < 1e-9 && break
-        y0[3] -= d; R = circular_run(Mrun, st.λ0, y0, I.rI)
+        m0 = k2(y0); ψ0 = upsi(y0[3], m0) - d; χ0 = ψ0
+        for _ in 1:8; χ0 = ψ0 + m0 * sin(2χ0) / 8; end        # psi -> chi (a contraction by k2 / 4)
+        y0[3] = χ0; R = circular_run(Mrun, st.λ0, y0, I.rI)
     end
     λI = R.crossings[end]; yL = R.yL; λL = R.λL
     H = handover(a, yL, eq)

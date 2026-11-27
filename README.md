@@ -71,8 +71,9 @@ from a = 0 to 0.99, e = 0.025 to 0.9), most of it the search for the anchor wind
 placed by the whirl time of the earlier ones (`anchor_window`); up to ~10 s for retrograde orbits at e = 0.9. Another U_a
 or n_back with the same window: under a second. ISSO / ISCO trajectory (`isso_trajectory`): 0.01 s for the equatorial
 ISCO (the history is integrated in deviation variables from the ISSO constants, Circular.jl; in absolute variables the
-rounding of E and Lz set the step size, 6 s for the retrograde ISCO of a = 0.9), ~1 s for an inclined ISSO; its GSN
-fluxes take about a minute once per (a, x) and are cached (`isso_data_cached`, l sum to convergence).
+rounding of E and Lz set the step size, 6 s for the retrograde ISCO of a = 0.9), 0.2 s for an inclined ISSO (three runs:
+chi_0 is corrected by shifts of the uniform polar phase, which converge 1e5 times per run); its GSN fluxes take about a
+minute once per (a, x) and are cached (`isso_data_cached`, l sum to convergence).
 Compilation: precompiling the package runs short trajectories and a short waveform (about 5 minutes once), after which
 the first trajectory of a session adds ~4 s (mostly the plunge geodesic of KerrGeodesics) and the first waveform ~5 s.
 A waveform mode: 15-40 s for eccentric trajectories (2000-2400 frequencies, each a GSN radial solve, radial and angular
@@ -82,6 +83,10 @@ product on the uniform grid (`transform`; ~1% of the time for eccentric sources,
 Frequencies below wband/4 are summed on coarser node sets (`coarse_nodes`, `SourceConfig(levels=4)`); this changes h at
 ~1e-10 of its peak near the merger, the size of the differences between two equally fine node layouts, and leaves the late
 tail unchanged (2e-14). `SourceConfig(levels=0)` takes one node set for all frequencies, as the earlier versions did.
+The radial and angular tables are summed at the nodes only up to the last Chebyshev coefficients that matter: those
+whose sum stays below 1e-13 (radial) or 1e-14 (angular) of the table maximum are left out (`ConvolutionConfig(ytab_cut,
+stab_cut)`; at high frequency about half of a table is at the noise of its samples). This is 5-12% faster and changes h
+by < 1e-12 of its peak; `ytab_cut = stab_cut = 0` sums every coefficient.
 
 **Limits.**
 * Below e ~ 0.025 the anchor start fails (the anchor apocentre merges with the unstable orbit); use `isso_trajectory`.

@@ -14,8 +14,11 @@ Base.@kwdef struct ConvolutionConfig
                                            # coefficients per node, 10-15% faster on the long sources of ISCO / ISSO plunges)
     ytab_tol::Float64 = 1e-13              # Chebyshev tail of a radial interval relative to the interval maximum
     ytab_ppw::Float64 = 0.5                # first try of a radial interval: 20 (+ ytab_ppw |omega| Lint outside the horizon zone) points
+    ytab_cut::Float64 = 1e-13              # trailing coefficients of an interval that sum to less than ytab_cut of its maximum are left out
+                                           # of the sum at the nodes (0: none); at high |omega| about half of them are at the noise of Y
     ntheta::Int = 24                       # first try of the theta table; grown until the tail is below stab_tol
     stab_tol::Float64 = 1e-15
+    stab_cut::Float64 = 1e-14              # the same cut for the theta table
     y_rel_noise::Float64 = 1e-12           # relative scatter of GSN Y_solution values (tests t16, t17 of plunge_ext)
     yopts::NamedTuple = NamedTuple()       # extra GSN Y_radial keywords
     fallback_yopts::Union{Nothing,NamedTuple} = (method="Riccati", tol=1e-13)   # retry a failed frequency with these Y_radial keywords; nothing = ISEM only
@@ -73,6 +76,16 @@ _tail3(c::Vector{C3}, o, n) = maximum(k -> maximum(abs, c[o+k]), n-2:n)
 _max3(f) = (maximum(x -> abs(x[1]), f), maximum(x -> abs(x[2]), f), maximum(x -> abs(x[3]), f))
 _tailrel(c, o, n, M) = maximum(maximum(abs(c[o+k][q]) / max(M[q], floatmin()) for k in n-2:n) for q in 1:3)
 
+"How many leading coefficients of the three series c[o+1:o+n] to sum: the ones left out add up to at most tau M[q] in each."
+function _cut3(c, o, n, M, tau)
+    s1 = s2 = s3 = 0.0
+    @inbounds for k in n:-1:2
+        ck = c[o+k]; s1 += abs(ck[1]); s2 += abs(ck[2]); s3 += abs(ck[3])
+        (s1 > tau * M[1] || s2 > tau * M[2] || s3 > tau * M[3]) && return k
+    end
+    1
+end
+
 # The one access to GSN's radial Y: (r - r+, Y, dY/dr, X) at r*. GSN 0.10 (ISEM 869e816) Y_rstar takes r - r+ from r* itself,
 # so on the ISEM route (s = -2, IN, real omega) Y keeps its precision near the horizon; on other routes (the Riccati fallback)
 # GSN evaluates Y at r = r(r*) and the values carry the rounding of r, a relative 1e-16 / (r - r+) (see _y_table).
@@ -93,7 +106,8 @@ _bigphi(omega, m, xs, phiH) = 2 * (omega * xs - m * phiH)
     (Y * E, Yp * E, X * cis(omega * xs - m * pH) / (2 * sqrt(r^2 + a^2)))
 end
 
-"Piecewise Chebyshev table of the radial triple in r*: interval q is [lo + (q-1)L, lo + qL] (lo a multiple of L), n[q] = 0 when it holds no node."
+"Piecewise Chebyshev table of the radial triple in r*: interval q is [lo + (q-1)L, lo + qL] (lo a multiple of L), n[q] = 0 when it holds no node
+(n[q] coefficients are summed at the nodes, at most as many as were computed: `_cut3`)."
 struct _YTab
     lo::Float64; L::Float64
     off::Vector{Int}; n::Vector{Int}
@@ -119,10 +133,10 @@ function _y_table(yr, a, nd::SourceNodes, omega, m, cfg::ConvolutionConfig)
         n = ceil(Int, 20 + (farout ? cfg.ytab_ppw * abs(omega) * L : 0.0)); tprev = Inf
         while true
             f = [_ytriple(yr, a, rp, rm, m, omega, x) for x in cheb_points(n, a0, b0)]; nev += n
-            o = length(c); resize!(c, o + n); _cheb3_coeffs!(c, o, f); tl = _tailrel(c, o, n, _max3(f))
+            o = length(c); resize!(c, o + n); _cheb3_coeffs!(c, o, f); M = _max3(f); tl = _tailrel(c, o, n, M)
             # converged, or the tail has reached the scatter of the Y values (more points no longer help)
             if tl <= tol || tl > 0.3tprev || n >= 400
-                off[q] = o; ns[q] = n; break
+                off[q] = o; ns[q] = _cut3(c, o, n, M, cfg.ytab_cut); break
             end
             resize!(c, o); n = ceil(Int, 1.5n); tprev = tl
         end
@@ -156,9 +170,9 @@ function _swsh_table(sw, s, m, c, th_lo, th_hi, cfg::ConvolutionConfig)
     while true
         xs = cheb_points(n, th_lo, th_hi); S0, S1 = SWSH.value_and_theta_derivative(sw, xs)
         f = [(_re(S0[j]), _re(S1[j]), -cot(xs[j]) * _re(S1[j]) - _ang_pot(s, m, c, A, xs[j]) * _re(S0[j])) for j in 1:n]
-        cc = Vector{NTuple{3,Float64}}(undef, n); _cheb3_coeffs!(cc, 0, f); tl = _tailrel(cc, 0, n, _max3(f))
+        cc = Vector{NTuple{3,Float64}}(undef, n); _cheb3_coeffs!(cc, 0, f); M = _max3(f); tl = _tailrel(cc, 0, n, M)
         # converged, or the tail has reached the scatter of the SWSH values (more points only make each node dearer)
-        (tl <= cfg.stab_tol || tl > 0.3tprev || n >= 96) && return _STab(th_lo, th_hi, n, cc)
+        (tl <= cfg.stab_tol || tl > 0.3tprev || n >= 96) && return _STab(th_lo, th_hi, _cut3(cc, 0, n, M, cfg.stab_cut), cc)
         n = ceil(Int, 1.5n); tprev = tl
     end
 end

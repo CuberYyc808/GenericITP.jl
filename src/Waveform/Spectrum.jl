@@ -161,7 +161,8 @@ _clamp_tau(S, tau, prev) = (Lc = (S.ue - S.us) / 2; [(S.us - Lc <= tau[k] <= S.u
 # resolves the largest |u - tau_k|, so the time-domain cost does not grow with the number of components.
 # The barycentric interpolation of all components at a block of nodes is one real matrix product (the weights of a node
 # are shared by all components); summed node by node it was a serial chain of n products per component and node, most of
-# the transform time of long sources (hundreds of components).
+# the transform time of long sources (hundreds of components). On a symmetric rule (n > 200, gausslegendre) the nodes are
+# taken in mirror pairs omega = mid -+ s: e^{i omega dtau} = e^{i mid dtau} e^{-+i s dtau} needs one cis per pair.
 function quad_nodes(ps::Vector{Panel}, umin, umax, Wtap)
     ws = Float64[]; wq = Float64[]; G = ComplexF64[]; ts = Float64[]
     for p in ps
@@ -177,34 +178,72 @@ function quad_nodes(ps::Vector{Panel}, umin, umax, Wtap)
         for (c, k) in enumerate(live), j in 1:n
             F2[j, c] = real(p.f[j, k]); F2[j, K+c] = imag(p.f[j, k])
         end
-        B = min(N, 256); Λ = Matrix{Float64}(undef, B, n); V = Matrix{Float64}(undef, B, 2K)
-        for i0 in 1:B:N
-            nb = min(B, N - i0 + 1)
-            @inbounds for r in 1:nb                        # normalised barycentric weights of node i0 + r - 1
-                xi = x[i0+r-1]; den = 0.0; hit = 0
-                for j in 1:n
-                    d = xi - p.t[j]
-                    d == 0 && (hit = j; break)
-                    l = bw[j] / d; Λ[r, j] = l; den += l
-                end
-                if hit > 0
-                    for j in 1:n; Λ[r, j] = j == hit ? 1.0 : 0.0; end
-                else
-                    for j in 1:n; Λ[r, j] /= den; end
-                end
-            end
+        g = Vector{ComplexF64}(undef, N)
+        sym = N > 200 && all(i -> x[N+1-i] == -x[i], 1:N÷2)
+        nlow = sym ? N ÷ 2 : N                            # nodes taken directly (with their mirror images when sym)
+        B = min(nlow, 256); Λ = Matrix{Float64}(undef, B, n); V = Matrix{Float64}(undef, B, 2K)
+        Λm = sym ? similar(Λ) : Λ; Vm = sym ? similar(V) : V
+        E = sym ? [cis(mid * d) for d in dτ] : ComplexF64[]
+        for i0 in 1:B:nlow
+            nb = min(B, nlow - i0 + 1)
+            _bary_rows!(Λ, x, i0:i0+nb-1, p.t, bw)
             mul!(view(V, 1:nb, :), view(Λ, 1:nb, :), F2)
-            @inbounds for r in 1:nb
-                i = i0 + r - 1; om = mid + hw * x[i]; g = zero(ComplexF64)
-                for c in 1:K
-                    v = complex(V[r, c], V[r, K+c])
-                    g += dτ[c] == 0 ? v : v * cis(om * dτ[c])
+            if !sym
+                @inbounds for r in 1:nb
+                    i = i0 + r - 1; om = mid + hw * x[i]; s = zero(ComplexF64)
+                    for c in 1:K
+                        v = complex(V[r, c], V[r, K+c])
+                        s += dτ[c] == 0 ? v : v * cis(om * dτ[c])
+                    end
+                    g[i] = s
                 end
-                push!(ws, om); push!(wq, hw * w[i] * (Wtap === nothing ? 1.0 : planck(abs(om), 0.75Wtap, Wtap))); push!(G, g); push!(ts, p.tau[1])
+                continue
             end
+            _bary_rows!(Λm, x, N+1-i0:-1:N+2-i0-nb, p.t, bw)        # the mirror images, in the same order
+            mul!(view(Vm, 1:nb, :), view(Λm, 1:nb, :), F2)
+            @inbounds for r in 1:nb
+                i = i0 + r - 1; sl = 0.0im; su = 0.0im; sx = hw * x[N+1-i]
+                for c in 1:K
+                    vl = complex(V[r, c], V[r, K+c]); vu = complex(Vm[r, c], Vm[r, K+c])
+                    if dτ[c] == 0
+                        sl += vl; su += vu
+                    else
+                        z = cis(sx * dτ[c]); e = E[c]
+                        sl += vl * (e * conj(z)); su += vu * (e * z)
+                    end
+                end
+                g[i] = sl; g[N+1-i] = su
+            end
+        end
+        if sym && isodd(N)                                  # the middle node, omega = mid
+            i = N ÷ 2 + 1; _bary_rows!(Λ, x, i:i, p.t, bw); mul!(view(V, 1:1, :), view(Λ, 1:1, :), F2)
+            g[i] = sum((dτ[c] == 0 ? 1.0 + 0.0im : E[c]) * complex(V[1, c], V[1, K+c]) for c in 1:K; init=0.0im)
+        end
+        for i in 1:N
+            om = mid + hw * x[i]
+            push!(ws, om); push!(wq, hw * w[i] * (Wtap === nothing ? 1.0 : planck(abs(om), 0.75Wtap, Wtap))); push!(G, g[i]); push!(ts, p.tau[1])
         end
     end
     (ws, wq, G, ts)
+end
+
+"Rows 1:length(I) of Λ: the normalised barycentric weights (Lobatto points t, weights bw) of the nodes x[I]."
+function _bary_rows!(Λ, x, I, t, bw)
+    n = length(t)
+    @inbounds for (r, i) in enumerate(I)
+        xi = x[i]; den = 0.0; hit = 0
+        for j in 1:n
+            d = xi - t[j]
+            d == 0 && (hit = j; break)
+            l = bw[j] / d; Λ[r, j] = l; den += l
+        end
+        if hit > 0
+            for j in 1:n; Λ[r, j] = j == hit ? 1.0 : 0.0; end
+        else
+            for j in 1:n; Λ[r, j] /= den; end
+        end
+    end
+    Λ
 end
 
 """

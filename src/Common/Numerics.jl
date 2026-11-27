@@ -8,20 +8,62 @@ const _GL_LOCK = ReentrantLock()
 
 Gauss-Legendre nodes and weights on [-1, 1]: a start from the Golub-Welsch eigenvalues (n <= 200) or from Tricomi's
 asymptotic formula (larger n, where the eigenvalue solver is the O(n^2) bulk of the work and the formula is already
-accurate to ~1/n^4), then three Newton steps. Cached and thread-safe. The Legendre recurrence runs on 8 nodes at once
-(independent lanes), which matters for the rules of thousands of nodes the time-domain transform asks for.
+accurate to ~1/n^4), then Newton steps. Cached and thread-safe. The Legendre recurrence runs on 8 nodes at once
+(independent lanes), which matters for the rules of thousands of nodes the time-domain transform asks for; for those
+(n > 200) only the lower half is computed and mirrored (`_gausslegendre_large`).
 """
 function gausslegendre(n::Integer)
     lock(_GL_LOCK) do
         get!(_GL_CACHE, Int(n)) do
-            x = n <= 200 ? eigvals(SymTridiagonal(zeros(n), [k / sqrt(4k^2 - 1) for k in 1:n-1])) :
-                [(1 - 1 / (8n^2) + 1 / (8n^3)) * cos(pi * (4k - 1) / (4n + 2)) for k in n:-1:1]      # ascending
+            n > 200 && return _gausslegendre_large(n)
+            x = eigvals(SymTridiagonal(zeros(n), [k / sqrt(4k^2 - 1) for k in 1:n-1]))
             w = similar(x)
             for i0 in 1:8:n
                 _gl_polish!(x, w, n, i0:min(i0 + 7, n))
             end
             (x, w)
         end
+    end
+end
+
+# n > 200: the lower half of the nodes from Tricomi's start, Newton steps until the next correction would be below 1e-17
+# (one step in the interior), the weights, then the mirror image: an exactly symmetric rule at a quarter of the cost of
+# three Newton steps on all nodes. The recurrence keeps the division by k: precomputed (2k - 1)/k and (k - 1)/k perturb
+# its coefficients coherently, and the weights of a rule of 15000 nodes then sum to 2 only to 1e-14 (4e-16 with it).
+function _gausslegendre_large(n)
+    h = cld(n, 2)
+    x = [(1 - 1 / (8n^2) + 1 / (8n^3)) * cos(pi * (4k - 1) / (4n + 2)) for k in n:-1:n-h+1]      # ascending, <= 0
+    w = similar(x)
+    for i0 in 1:8:h
+        _gl_polish_large!(x, w, n, i0:min(i0 + 7, h))
+    end
+    isodd(n) && (x[h] = 0.0)
+    m = n - h
+    ([x; -reverse(x[1:m])], [w; reverse(w[1:m])])
+end
+
+function _gl_polish_large!(x, w, n, I)
+    L = length(I); t = fill(0.5, 8); p0 = zeros(8); p1 = zeros(8); wpass = false
+    for it in 1:4                                  # up to three Newton steps, then the weights
+        @inbounds for l in 1:L; t[l] = x[I[l]]; end
+        @inbounds for l in 1:8; p0[l] = 1.0; p1[l] = t[l]; end
+        for k in 2:n
+            @inbounds @simd for l in 1:8
+                q = ((2k - 1) * t[l] * p1[l] - (k - 1) * p0[l]) / k; p0[l] = p1[l]; p1[l] = q
+            end
+        end
+        if wpass || it == 4
+            @inbounds for l in 1:L
+                dp = n * (t[l] * p1[l] - p0[l]) / (t[l]^2 - 1); w[I[l]] = 2 / ((1 - t[l]^2) * dp^2)
+            end
+            return
+        end
+        conv = true
+        @inbounds for l in 1:L
+            dp = n * (t[l] * p1[l] - p0[l]) / (t[l]^2 - 1); dx = p1[l] / dp; x[I[l]] = t[l] - dx
+            conv &= n * dx^2 <= 2e-17 * sqrt(1 - t[l]^2)       # Newton: next error ~ n dx^2 / (2 sin theta)
+        end
+        wpass = conv
     end
 end
 

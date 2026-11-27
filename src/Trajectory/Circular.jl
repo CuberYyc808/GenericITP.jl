@@ -231,13 +231,15 @@ function isso_trajectory(a, x, mu, chi_a; e=0.0, phase=0.0, isso::ISSOData=isso_
     # chi_0 such that chi = chi_a at the reference point. r(lambda) and the constants do not depend on chi, which follows
     # chi' = sqrt(bzp) sqrt(1 - k2 sin^2 chi), k2 = bzm / bzp ~ 1e-2. Its uniform phase psi = chi - k2 sin(2 chi) / 8 (first order
     # in k2) advances by an amount that does not depend on chi_0, so chi_0 is corrected by a shift of psi_0: the error shrinks by
-    # ~1e-5 per run (3 runs). A shift of chi itself gains only a factor ~k2 / 2 per run (5-7 runs).
+    # ~1e-5 per run (3-4 runs to 1e-10; a shift of chi itself gains only a factor ~k2 / 2 per run, 5-7 runs to 1e-9). The early
+    # waveform of an inclined ISSO moves by ~10 times the error of chi_0; below ~3e-11 the map chi_0 -> chi_I carries the
+    # noise of the integration, so 1e-10 is as far as the iteration can go.
     k2(y) = (pa = polar_amplitude(a, y[6], y[7], y[8]); pa[3] / pa[2])
     upsi(χ, m) = χ - m * sin(2χ) / 8
     for _ in 1:6
         yI = R.sol(R.crossings[end]); mI = k2(yI)
         d = mod(upsi(yI[3], mI) - upsi(chi_a, mI) + pi, 2pi) - pi
-        abs(d) < 1e-9 && break
+        abs(d) < 1e-10 && break
         m0 = k2(y0); ψ0 = upsi(y0[3], m0) - d; χ0 = ψ0
         for _ in 1:8; χ0 = ψ0 + m0 * sin(2χ0) / 8; end        # psi -> chi (a contraction by k2 / 4)
         y0[3] = χ0; R = circular_run(Mrun, st.λ0, y0, I.rI)

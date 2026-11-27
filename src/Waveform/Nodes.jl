@@ -31,6 +31,8 @@ struct SourceNodes
     rho::Vector{ComplexF64}; rhob::Vector{ComplexF64}
     phiH::Vector{Float64}           # a/(r+ - r-) ln((r - r+)/(r - r-))
     sqrtr2a2::Vector{Float64}
+    isn::Vector{Float64}            # 1 / sin(theta)
+    kf::Vector{NTuple{6,ComplexF64}} # the products of the kernel that do not depend on omega (_kernel_factors)
     dpsidv::Float64
     bulk_edges::Vector{Float64}     # Mino-time edges of the bulk panels
     horizon_panels::Int
@@ -105,7 +107,8 @@ function nodes_at(T::AbstractSourceTrajectory, W::WindowSpec, λn::Vector{Float6
     SourceNodes(a, λn, wn .* w, w, reg, r, x, [s.rstar for s in st], [s.v for s in st], [s.psi for s in st], [s.u for s in st],
         [s.t for s in st], [s.phi for s in st], th, [s.N for s in st], [s.Mb for s in st], sn, cs,
         [-1 / complex(r[i], -a * cs[i]) for i in eachindex(r)], [-1 / complex(r[i], a * cs[i]) for i in eachindex(r)],
-        [a / (rp - rm) * log(x[i] / (r[i] - rm)) for i in eachindex(r)], sqrt.(r .^ 2 .+ a^2),
+        [a / (rp - rm) * log(x[i] / (r[i] - rm)) for i in eachindex(r)], sqrt.(r .^ 2 .+ a^2), 1 ./ sn,
+        [_kernel_factors(a, r[i], sn[i], cs[i], st[i].N, st[i].Mb) for i in eachindex(r)],
         dpsidv, bulk_edges, horizon_panels, cfg)
 end
 

@@ -13,12 +13,15 @@ Base.@kwdef struct ConvolutionConfig
     Lint::Float64 = 4.0                    # r* length of a radial table interval (8 before 2026-11-27: shorter intervals need fewer
                                            # coefficients per node, 10-15% faster on the long sources of ISCO / ISSO plunges)
     ytab_tol::Float64 = 1e-13              # Chebyshev tail of a radial interval relative to the interval maximum
-    ytab_ppw::Float64 = 0.5                # first try of a radial interval: 20 (+ ytab_ppw |omega| Lint outside the horizon zone) points
+    ytab_ppw::Float64 = 0.5                # first try of a radial interval: 20 (+ ytab_ppw min(|omega|, ytab_wsat) Lint outside the horizon
+    ytab_wsat::Float64 = 1.5               # zone) points. Beyond ytab_wsat the reflected wave, which needs the extra points, is small and
+                                           # the tables converge with ~22 (Inf before 2026-11-27: 44 points at |omega| = 12, half of them
+                                           # noise); an interval that needs more grows
     ytab_cut::Float64 = 1e-13              # trailing coefficients of an interval that sum to less than ytab_cut of its maximum are left out
                                            # of the sum at the nodes (0: none); at high |omega| about half of them are at the noise of Y
     ntheta::Int = 24                       # first try of the theta table; grown until the tail is below stab_tol
     stab_tol::Float64 = 1e-15
-    stab_cut::Float64 = 1e-14              # the same cut for the theta table
+    stab_cut::Float64 = 1e-13              # the same cut for the theta table
     y_rel_noise::Float64 = 1e-12           # relative scatter of GSN Y_solution values (tests t16, t17 of plunge_ext)
     yopts::NamedTuple = NamedTuple()       # extra GSN Y_radial keywords
     fallback_yopts::Union{Nothing,NamedTuple} = (method="Riccati", tol=1e-13)   # retry a failed frequency with these Y_radial keywords; nothing = ISEM only
@@ -130,7 +133,7 @@ function _y_table(yr, a, nd::SourceNodes, omega, m, cfg::ConvolutionConfig)
         # scatter ~1e-16 / (r - r+)
         tol = exact ? cfg.ytab_tol : max(cfg.ytab_tol, 1e-16 / max(GSN.r_from_rstar(a, a0) - rp, floatmin()))
         farout = GSN.r_from_rstar(a, b0) - rp > 0.01          # beyond the horizon zone the two waves mix
-        n = ceil(Int, 20 + (farout ? cfg.ytab_ppw * abs(omega) * L : 0.0)); tprev = Inf
+        n = ceil(Int, 20 + (farout ? cfg.ytab_ppw * min(abs(omega), cfg.ytab_wsat) * L : 0.0)); tprev = Inf
         while true
             f = [_ytriple(yr, a, rp, rm, m, omega, x) for x in cheb_points(n, a0, b0)]; nev += n
             o = length(c); resize!(c, o + n); _cheb3_coeffs!(c, o, f); M = _max3(f); tl = _tailrel(c, o, n, M)
@@ -208,23 +211,27 @@ end
     _kernel_alg(ms, nd, i, Y, Yp, Xt, S0, S1, S2)
 end
 
+# The kernel N^2 Wnn + N Mbar Wnm + Mbar^2 Wmm (times e^{i Phi}) with rho = -1/(r - i a cos), rhob its conjugate pair:
+#   Wnn = -rhob L1pL2pS r^2 Y / 2,   Wnm = r rhob/rho ((L2S + i a sin (rho - rhob) S0) tB + L2S (rho + rhob) r Y),
+#   Wmm = -S0 rhob/rho (Xt + Y + 2r Y' + rho r tB),   tB = 2Y + r Y',   L1pL2pS = L1L2S/rho + i a (sin ((3L1 - L2) S0 + 2S1) + 3 cos S0).
+# The products that do not depend on omega are kept per node: (P1, P2, P3, Q1, Q2, Q3) = (-rhob r^2 N^2 / 2, r rhob/rho N Mbar,
+# -rhob/rho Mbar^2, i a sin (rho - rhob), (rho + rhob) r, rho r), with 1/rho = -(r - i a cos).
+function _kernel_factors(a, r, sn, cs, N, Mb)
+    ρ = -1 / complex(r, -a * cs); ρb = -1 / complex(r, a * cs); iρ = complex(-r, a * cs)
+    (-ρb * r^2 * N^2 / 2, r * ρb * iρ * N * Mb, -ρb * iρ * Mb^2, im * a * sn * (ρ - ρb), (ρ + ρb) * r, ρ * r)
+end
+
 # the kernel times e^{i Phi} from the table values at node i
 @inline function _kernel_alg(ms::ModeSetup, nd::SourceNodes, i::Int, Y, Yp, Xt, S0, S1, S2)
     a = ms.a; c = ms.c; m = ms.m
     @inbounds begin
-        r = nd.r[i]
-        sn = nd.sn[i]; cs = nd.cs[i]; isn = 1 / sn; ct = cs * isn
-        ρ = nd.rho[i]; ρb = nd.rhob[i]; iρ = 1 / ρ
+        r = nd.r[i]; sn = nd.sn[i]; cs = nd.cs[i]; isn = nd.isn[i]; ct = cs * isn
+        P1, P2, P3, Q1, Q2, Q3 = nd.kf[i]
         L1 = -m * isn + c * sn + ct; L2 = L1 + ct; L2p = (m * cs - 2) * isn^2 + c * cs
         L2S = S1 + L2 * S0; L1L2S = S2 + (L1 + L2) * S1 + (L2p + L1 * L2) * S0
-        ias = im * a * sn
-        L1pL2pS = L1L2S * iρ + ias * ((3L1 - L2) * S0 + 2S1) + 3im * a * cs * S0
-        Wnn = -ρb * L1pL2pS * r^2 * Y / 2
+        L1pL2pS = complex(-r * L1L2S, a * (cs * L1L2S + sn * ((3L1 - L2) * S0 + 2S1) + 3cs * S0))
         tB = 2Y + r * Yp
-        Wnm = r * ρb * iρ * ((L2S + ias * (ρ - ρb) * S0) * tB + L2S * (ρ + ρb) * r * Y)
-        Wmm = -S0 * ρb * iρ * (Xt + (Y + 2r * Yp) + ρ * r * tB)
-        N = nd.N[i]; Mb = nd.Mb[i]
-        return (Wnn * N + Wnm * Mb) * N + Wmm * Mb^2
+        return P1 * L1pL2pS * Y + P2 * ((L2S + Q1 * S0) * tB + L2S * Q2 * Y) + P3 * S0 * (Xt + Y + 2r * Yp + Q3 * tB)
     end
 end
 
@@ -274,7 +281,7 @@ function _node_pass(ms::ModeSetup, nd::SourceNodes, omega::Float64, m::Int, seg,
     kr = zeros(K); ki = zeros(K); kcr = zeros(K); kci = zeros(K); kab = zeros(K)
     @inbounds for i in eachindex(nd.r)
         term = nd.weight[i] * _kernel_reduced(ms, nd, i) * cis(omega * nd.v[i] - m * nd.psi[i] - _bigphi(omega, m, nd.rstar[i], nd.phiH[i]))
-        at = abs(term); absum += at
+        at = sqrt(abs2(term)); absum += at
         y = real(term) - cr; t = sr + y; cr = (t - sr) - y; sr = t
         y = imag(term) - ci; t = si + y; ci = (t - si) - y; si = t
         K > 1 || continue

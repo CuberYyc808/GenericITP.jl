@@ -159,31 +159,49 @@ _clamp_tau(S, tau, prev) = (Lc = (S.ue - S.us) / 2; [(S.us - Lc <= tau[k] <= S.u
 # quadrature nodes (omega, weight, G, tau) for output times in [umin, umax]; Planck taper on [0.75W, W] in |omega|.
 # The components of a panel are summed at the nodes, G = sum_k G_k e^{i omega (tau_k - tau_1)}, delay tau_1; the node count
 # resolves the largest |u - tau_k|, so the time-domain cost does not grow with the number of components.
+# The barycentric interpolation of all components at a block of nodes is one real matrix product (the weights of a node
+# are shared by all components); summed node by node it was a serial chain of n products per component and node, most of
+# the transform time of long sources (hundreds of components).
 function quad_nodes(ps::Vector{Panel}, umin, umax, Wtap)
     ws = Float64[]; wq = Float64[]; G = ComplexF64[]; ts = Float64[]
     for p in ps
-        hw = (p.b - p.a) / 2; UR = maximum(max(abs(umax - tk), abs(umin - tk)) for tk in p.tau); n = length(p.t)
-        x, w = gausslegendre(n + ceil(Int, hw * UR) + 24)
+        hw = (p.b - p.a) / 2; mid = (p.a + p.b) / 2
+        UR = maximum(max(abs(umax - tk), abs(umin - tk)) for tk in p.tau); n = length(p.t)
+        x, w = gausslegendre(n + ceil(Int, hw * UR) + 24); N = length(x)
         # barycentric weights on the Lobatto points, shared by all components; columns that are zero (the model panels of
         # the inner march carry only the first) are skipped
         bw = [(isodd(j) ? 1.0 : -1.0) * ((j == 1 || j == n) ? 0.5 : 1.0) for j in 1:n]
-        live = [k for k in axes(p.f, 2) if any(!iszero, view(p.f, :, k))]
+        live = [k for k in axes(p.f, 2) if any(!iszero, view(p.f, :, k))]; K = length(live)
         dτ = [p.tau[k] - p.tau[1] for k in live]
-        F = p.f[:, live]; λ = zeros(n)
-        for i in eachindex(x)
-            om = (p.a + p.b) / 2 + hw * x[i]
-            hit = 0; den = 0.0
-            for j in 1:n
-                d = x[i] - p.t[j]
-                d == 0 && (hit = j; break)
-                λ[j] = bw[j] / d; den += λ[j]
+        F2 = Matrix{Float64}(undef, n, 2K)                 # real parts of the live columns, then their imaginary parts
+        for (c, k) in enumerate(live), j in 1:n
+            F2[j, c] = real(p.f[j, k]); F2[j, K+c] = imag(p.f[j, k])
+        end
+        B = min(N, 256); Λ = Matrix{Float64}(undef, B, n); V = Matrix{Float64}(undef, B, 2K)
+        for i0 in 1:B:N
+            nb = min(B, N - i0 + 1)
+            @inbounds for r in 1:nb                        # normalised barycentric weights of node i0 + r - 1
+                xi = x[i0+r-1]; den = 0.0; hit = 0
+                for j in 1:n
+                    d = xi - p.t[j]
+                    d == 0 && (hit = j; break)
+                    l = bw[j] / d; Λ[r, j] = l; den += l
+                end
+                if hit > 0
+                    for j in 1:n; Λ[r, j] = j == hit ? 1.0 : 0.0; end
+                else
+                    for j in 1:n; Λ[r, j] /= den; end
+                end
             end
-            g = zero(ComplexF64)
-            for c in eachindex(live)
-                v = hit > 0 ? F[hit, c] : (s = zero(ComplexF64); @inbounds(for j in 1:n; s += λ[j] * F[j, c]; end); s / den)
-                g += dτ[c] == 0 ? v : v * cis(om * dτ[c])
+            mul!(view(V, 1:nb, :), view(Λ, 1:nb, :), F2)
+            @inbounds for r in 1:nb
+                i = i0 + r - 1; om = mid + hw * x[i]; g = zero(ComplexF64)
+                for c in 1:K
+                    v = complex(V[r, c], V[r, K+c])
+                    g += dτ[c] == 0 ? v : v * cis(om * dτ[c])
+                end
+                push!(ws, om); push!(wq, hw * w[i] * (Wtap === nothing ? 1.0 : planck(abs(om), 0.75Wtap, Wtap))); push!(G, g); push!(ts, p.tau[1])
             end
-            push!(ws, om); push!(wq, hw * w[i] * (Wtap === nothing ? 1.0 : planck(abs(om), 0.75Wtap, Wtap))); push!(G, g); push!(ts, p.tau[1])
         end
     end
     (ws, wq, G, ts)

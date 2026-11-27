@@ -14,9 +14,9 @@ for (a, x, chi) in ((0.9, 0.5, 1.0), (0.9, 0.5, 2.5), (0.9, 0.2, 1.0), (0.5, -0.
     st = G.circular_start(I, C); Mrun = G.CircularDeviation(C, I)
     res = map((:chi, :psi)) do rule
         y0 = copy(st.y0); R = G.circular_run(Mrun, st.λ0, y0, I.rI); ds = Float64[]
-        for _ in 1:12
+        for _ in 1:(rule === :chi ? 12 : 7)
             yI = R.sol(R.crossings[end]); mI = k2(a, yI); dχ = mod(yI[3] - chi + pi, 2pi) - pi; push!(ds, dχ)
-            abs(dχ) < 1e-9 && break
+            abs(dχ) < (rule === :chi ? 1e-9 : 1e-15) && break
             if rule === :chi
                 y0[3] -= dχ
             else

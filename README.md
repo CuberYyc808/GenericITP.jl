@@ -71,22 +71,26 @@ from a = 0 to 0.99, e = 0.025 to 0.9), most of it the search for the anchor wind
 placed by the whirl time of the earlier ones (`anchor_window`); up to ~10 s for retrograde orbits at e = 0.9. Another U_a
 or n_back with the same window: under a second. ISSO / ISCO trajectory (`isso_trajectory`): 0.01 s for the equatorial
 ISCO (the history is integrated in deviation variables from the ISSO constants, Circular.jl; in absolute variables the
-rounding of E and Lz set the step size, 6 s for the retrograde ISCO of a = 0.9), 0.2 s for an inclined ISSO (three runs:
-chi_0 is corrected by shifts of the uniform polar phase, which converge 1e5 times per run); its GSN fluxes take about a
-minute once per (a, x) and are cached (`isso_data_cached`, l sum to convergence).
+rounding of E and Lz set the step size, 6 s for the retrograde ISCO of a = 0.9), 0.2 s for an inclined ISSO (3-4 runs:
+chi_0 is corrected by shifts of the uniform polar phase, which converge 1e5 times per run, to 1e-10); its GSN fluxes take
+about a minute once per (a, x) and are cached (`isso_data_cached`, l sum to convergence).
 Compilation: precompiling the package runs short trajectories and a short waveform (about 5 minutes once), after which
 the first trajectory of a session adds ~4 s (mostly the plunge geodesic of KerrGeodesics) and the first waveform ~5 s.
-A waveform mode: 15-40 s for eccentric trajectories (2000-2400 frequencies, each a GSN radial solve, radial and angular
-tables and a sum over the source nodes), 40-200 s for ISSO / ISCO plunges, whose long histories need 1e5-6e5 source nodes
-(a = 0.9: x = +1 35 s, x = 0.5 60-80 s, x = -1 150-200 s; a = 0: 80-100 s, depending on the node). The transform to the time domain is a BLAS matrix
-product on the uniform grid (`transform`; ~1% of the time for eccentric sources, 5-20% for the longest).
+A waveform mode: 15-30 s for eccentric trajectories (2000-2400 frequencies, each a GSN radial solve, radial and angular
+tables and a sum over the source nodes), 25-120 s for ISSO / ISCO plunges, whose long histories need 1e5-6e5 source nodes
+(a = 0.9: x = +1 26 s, x = 0.5 40-45 s, x = -1 105-115 s; a = 0: 55-70 s; 20-30% more on a slow node). The transform to
+the time domain is a BLAS matrix product on the uniform grid (`transform`; ~1% of the time for eccentric sources, ~20% for
+the longest, half of it the interpolation of the hundreds of time segments at the quadrature nodes, `quad_nodes`).
 Frequencies below wband/4 are summed on coarser node sets (`coarse_nodes`, `SourceConfig(levels=4)`); this changes h at
 ~1e-10 of its peak near the merger, the size of the differences between two equally fine node layouts, and leaves the late
 tail unchanged (2e-14). `SourceConfig(levels=0)` takes one node set for all frequencies, as the earlier versions did.
 The radial and angular tables are summed at the nodes only up to the last Chebyshev coefficients that matter: those
-whose sum stays below 1e-13 (radial) or 1e-14 (angular) of the table maximum are left out (`ConvolutionConfig(ytab_cut,
-stab_cut)`; at high frequency about half of a table is at the noise of its samples). This is 5-12% faster and changes h
-by < 1e-12 of its peak; `ytab_cut = stab_cut = 0` sums every coefficient.
+whose sum stays below 1e-13 of the table maximum are left out (`ConvolutionConfig(ytab_cut, stab_cut)`; at high frequency
+about half of a table is at the noise of its samples), and a radial interval starts from at most 23 points above
+|omega| = 1.5 (`ytab_wsat`), where the reflected wave that needs more is small. With the kernel products that do not
+depend on omega kept per node, a node of the generic fiducial costs 100-145 ns (130-245 ns before, same node; the
+higher numbers at high frequency). These changes move h by < 1e-12 of its peak;
+`ytab_cut = stab_cut = 0, ytab_wsat = Inf` give the tables of the earlier versions.
 
 **Limits.**
 * Below e ~ 0.025 the anchor start fails (the anchor apocentre merges with the unstable orbit); use `isso_trajectory`.

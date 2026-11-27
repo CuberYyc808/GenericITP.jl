@@ -44,7 +44,7 @@ end
 """
     polar_amplitude(a, E, L, Q) -> (sqrt(z_-), beta z_+, beta z_-)
 
-With cos(theta) = sqrt(z_-) sin(chi), Eq. (35): dchi/dlambda = sqrt(beta z_+ - beta z_- sin^2 chi).
+With cos(theta) = sqrt(z_-) sin(chi), Eq. (28): dchi/dlambda = sqrt(beta z_+ - beta z_- sin^2 chi).
 """
 function polar_amplitude(a, E, L, Q)
     β = a^2 * (1 - E^2); b = L^2 + Q + β
@@ -52,7 +52,7 @@ function polar_amplitude(a, E, L, Q)
     (sqrt(max(zm, 0.0)), bzp, β * zm)
 end
 
-"dt/dlambda and dphi/dlambda, Eqs. (1a), (1d); s2 = sin^2 theta."
+"dt/dlambda and dphi/dlambda, Eqs. (1), (4); s2 = sin^2 theta."
 function dt_dphi(a, E, L, Q, r, s2)
     Δ = r^2 - 2r + a^2; P = E * (r^2 + a^2) - a * L
     ((r^2 + a^2) * P / Δ - a * (a * E * s2 - L), a * P / Δ - (a * E - L / s2))
@@ -141,12 +141,17 @@ end
     osculating_orbit(a, E, L, Q)
 
 Semi-latus rectum and eccentricity of the bound orbit with these constants, from the two largest roots
-r_a = p/(1-e), r_p = p/(1+e). `nothing` when the orbit has no bound part (r_2, r_3 complex or r_3 >= r_2). A circular
-orbit (r_a = r_p, found as a conjugate pair within rounding) gives e = 0.
+r_a = p/(1-e), r_p = p/(1+e). `nothing` when the orbit has no bound part (r_2, r_3 complex or r_3 >= r_2). The roots
+come from `fast_radial_roots`, or from the eigenvalues where it fails (there a circular orbit, r_a = r_p found as a
+conjugate pair within rounding, gives e = 0).
 """
 function osculating_orbit(a, E, L, Q)
-    zf = fast_radial_roots(a, E, L, Q)
-    zf === nothing ? _osculating(a, E, L, Q, radial_roots_sorted(a, E, L, Q)) : _osculating(a, E, L, Q, zf)
+    z = fast_radial_roots(a, E, L, Q)
+    z === nothing && return _osculating(a, E, L, Q, radial_roots_sorted(a, E, L, Q))
+    # r_2, r_3 from Vieta are the roots of a quadratic: a complex pair is a negative discriminant, beyond the separatrix
+    (imag(z[2]) != 0 || imag(z[3]) != 0 || real(z[2]) <= real(z[3])) && return nothing
+    ra, rp = real(z[1]), real(z[2])
+    (p=2ra * rp / (ra + rp), e=(ra - rp) / (ra + rp), r1=ra, r2=rp, r3=real(z[3]), r4=real(z[4]))
 end
 
 function _osculating(a, E, L, Q, z)
@@ -164,7 +169,8 @@ function _osculating(a, E, L, Q, z)
     (p=2ra * rp / (ra + rp), e=(ra - rp) / (ra + rp), r1=ra, r2=rp, r3=real(z[3]), r4=real(z[4]))
 end
 
-# Aberth polish; a root is real when its nearest conjugate is itself (conjugate pairing, as KerrGeodesics does)
+# eigenvalue roots: Aberth polish; a root is real when its nearest conjugate is itself (conjugate pairing, as KerrGeodesics
+# does)
 function _osculating_polished(a, E, L, Q, z)
     w = polished_roots(a, E, L, Q, z)
     all(i -> argmin(j -> abs(w[i] - conj(w[j])), 1:4) == i, 1:3) || return nothing
@@ -177,7 +183,7 @@ end
     separatrix_energy(a, L, Q, r0, E0) -> (E_sep, r_u)
 
 Top of the radial potential barrier at fixed (Lz, Q): R = dR/dr = 0, solved by Newton in (r, E) from (r0, E0).
-E_sep is the energy of the unstable spherical orbit at r_u (Eq. 4 at the separatrix).
+E_sep is the energy of the unstable spherical orbit at r_u (Eq. 9).
 """
 function separatrix_energy(a, L, Q, r0, E0)
     r, E = Float64(r0), Float64(E0)
@@ -190,6 +196,25 @@ function separatrix_energy(a, L, Q, r0, E0)
         (abs(dr) < 1e-15 && abs(dE) < 1e-16) && break
     end
     (E, r)
+end
+
+"""
+    barrier_energy(a, E, L, Q, r0) -> E_sep(Lz, Q)
+
+The energy of the top of the barrier at fixed (Lz, Q), as `separatrix_energy`, for the right-hand side: Newton from
+(r0, E) next to the separatrix, stopped at rounding.
+"""
+function barrier_energy(a, E, L, Q, r0)
+    r = r0; Es = E
+    for _ in 1:12
+        F1 = Rpot(a, Es, L, Q, r); F2 = Rr(a, Es, L, Q, r)
+        J11 = F2; J12 = RC(a, Es, L, Q, r)[1]; J21 = Rrr(a, Es, L, Q, r); J22 = RrC(a, Es, L, Q, r)[1]
+        det = J11 * J22 - J12 * J21
+        dr = (-F1 * J22 + J12 * F2) / det; dE = (-J11 * F2 + J21 * F1) / det
+        r += dr; Es += dE
+        abs(dE) <= 4eps(Es) && break
+    end
+    Es
 end
 
 """
@@ -213,5 +238,5 @@ function photon_ring_radius(a, L, Q)
     (lo + hi) / 2
 end
 
-"C-infinity step from 0 (x <= 0) to 1 (x >= 1); the turn-off sigma(r) of Eq. (22)."
+"C-infinity step from 0 (x <= 0) to 1 (x >= 1); the turn-off sigma(r) of Eq. (56)."
 smoothstep(x) = x <= 0 ? 0.0 : x >= 1 ? 1.0 : (f = exp(-1 / x); g = exp(-1 / (1 - x)); f / (f + g))

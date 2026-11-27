@@ -1,13 +1,14 @@
 # The flux model evaluated along the trajectory (the default of itp_trajectory): nothing is built beforehand.
 #
-# Fluxes (Eq. 16): the publication table at the osculating orbit, F(d, e) on the slice of (a, x_s) plus the first order in
+# Fluxes (Eq. 15): the publication table at the osculating orbit, F(d, e) on the slice of (a, x_s) plus the first order in
 #   x - x_s (slices at x_s +- h_x); d = p - p_s(e, x) with p_s linear in x - x_s. Past the separatrix (no bound osculating
 #   orbit) d = 0 and e = e_unbound, the eccentricity of the trajectory's separatrix point.
 #   Between d = 0 and the first node d_1 = 1e-4 the table has no data, and its polynomial in 1/(ln(1/d) + 5) is off there
 #   (the deficit 1 - F/F_u by 1e-3 at d = 1e-6 and by tens of per cent at 1e-10). There the fluxes follow the whirl law of
 #   Eq. (numerics_sep_law) through the two nodes, F = F_u - (F_u - F(d_1)) (l_1 + C)/(l + C), l = ln(1/d), with the
 #   constant C of the radial period, the same as for the norms below (it reproduces the GSN nodes at d = 3e-4 to 3e-5).
-# Norms (Eqs. 21-25): N_E, N_L and k_R are torus averages on the osculating orbit (`torus_average`), exact to the
+#   Below d = 1e-5 the deficit is switched off towards F_u at d = 1e-7 (`whirl_onset`), where d is rounding.
+# Norms (Eqs. 17-22): N_E, N_L and k_R are torus averages on the osculating orbit (`torus_average`), exact to the
 #   quadrature error. They change by O(mu) per radial cycle, so they are not recomputed at every integrator step: they are
 #   evaluated at the nodes of a lattice in (sigma, e) around the trajectory, each node once, when the trajectory first comes
 #   near it, and interpolated in between (Catmull-Rom cubics, C^1). A trajectory touches a few hundred nodes (a fraction of
@@ -33,6 +34,7 @@ mutable struct LiveFlux
     dA::Union{Nothing,Array{Float64,3}}; dlnFu::Union{Nothing,Matrix{Float64}}   # x derivatives of the node values of S
     hx::Float64
     ps::PPoly; psx::PPoly                            # p_s(e) at x_s and its x derivative
+    cs::PPoly                                        # d = c(e) sqrt(E_sep - E) next to the separatrix, at x_s
     e_unbound::Float64
     hσ::Float64; he::Float64
     imin::Int                                        # innermost sigma node, d_f ~ 1e-6
@@ -62,8 +64,10 @@ function LiveFlux(a, x; fluxes::SeparatrixFluxes=default_fluxes(), hσ=0.002, he
     eg = collect(range(0.0, 0.96; length=97)); sep(xx) = [KG.kerr_geo_separatrix(a, e, xx) for e in eg]
     S = FluxSlice(fluxes, a, x); Sup = eq ? S : FluxSlice(fluxes, a, x + hx); Sdn = eq ? S : FluxSlice(fluxes, a, x - hx)
     imin = -round(Int, (LIVE_S1 - live_sigma(1e-6)) / hσ)
+    ps = sep(x)
     LiveFlux(Float64(a), Float64(x), eq, S, Sup, Sdn, eq ? nothing : (Sup.A .- Sdn.A) ./ 2hx, eq ? nothing : (Sup.lnFu .- Sdn.lnFu) ./ 2hx, hx,
-             cubic_spline(eg, sep(x)), cubic_spline(eg, eq ? zeros(length(eg)) : (sep(x + hx) .- sep(x - hx)) ./ 2hx),
+             cubic_spline(eg, ps), cubic_spline(eg, eq ? zeros(length(eg)) : (sep(x + hx) .- sep(x - hx)) ./ 2hx),
+             cubic_spline(eg[2:end], [_sqrt_slope(a, ps[k], eg[k], x) for k in 2:length(eg)]),   # e = 0: no whirl
              0.0, hσ, he, imin, law, Dict{Int,Float64}(), e1, e2,
              fill(NaN, 6, ceil(Int, (LIVE_SMAX - LIVE_S1) / hσ) - imin + 4, ceil(Int, 1 / he) + 4), Dict{Int,NTuple{2,Float64}}(),
              Dict{NTuple{2,Int},Float64}(), 0)
@@ -74,12 +78,36 @@ with_unbound_e(tb::LiveFlux, e) = (tb.e_unbound = Float64(e); tb)
 # x - x_s of the orbit with polar amplitude A = sqrt(z_-)
 _dx(tb::LiveFlux, o, A, L) = (tb.equatorial || o === nothing) ? 0.0 : sign(L) * sqrt(max(1 - A^2, 0.0)) - tb.x_s
 
-separatrix_distance(tb::LiveFlux, o, A, L) = o === nothing ? -1.0 : o.p - tb.ps(o.e) - tb.psx(o.e) * _dx(tb, o, A, L)
+# d = p - p_s(e, x). Inside the first node of the flux table d comes from the energy offset instead: d = c(e) sqrt(E_sep - E)
+# there (r_2 - r_3 ~ d, E_sep - E ~ (r_2 - r_3)^2). E_sep(Lz, Q), the top of the barrier (R = R_r = 0), is a well-conditioned
+# solve, while the near double root r_2, r_3 of R carries an error of ~sqrt(eps) times the scale of R: d from the roots
+# is rounding below ~1e-7 at e = 0.9, d from E_sep - E is good to ~1e-4 at d = 1e-6. Where E > E_sep the orbit is past
+# the separatrix: d = 0.
+function separatrix_distance(tb::LiveFlux, o, A, E, L, Q)
+    o === nothing && return -1.0
+    d = o.p - tb.ps(o.e) - tb.psx(o.e) * _dx(tb, o, A, L)
+    d < D_NODES[2] || return d
+    δ = barrier_energy(tb.a, E, L, Q, (o.r2 + o.r3) / 2) - E
+    δ > 0 ? tb.cs(o.e) * sqrt(δ) : 0.0
+end
+
+# c(e) = d / sqrt(E_sep - E) at the separatrix point p_s(e, x), from the orbit at p_s + h
+function _sqrt_slope(a, ps, e, x)
+    h = 1e-5; E, L, Q = constants_pex(a, ps + h, e, x)
+    h / sqrt(barrier_energy(a, E, L, Q, (ps + h) / (1 + e)) - E)
+end
+
+# The deficit of the whirl law is switched off below d = 1e-5, smoothly in ln d and fully at d = 1e-7. The law reaches F_u
+# only like 1/ln(1/d) and would leave half of the deficit at the last bound orbit the arithmetic resolves (the bound or
+# unbound verdict of the near double root r_2, r_3 is rounding up to d ~ 1e-7 at e = 0.9): a jump of the force there,
+# across which an orbit that hovers on the unstable orbit chatters (1e4-1e5 integrator steps). An orbit spends a
+# negligible time at d < 1e-5 unless it hovers there, and then F_u is its flux.
+whirl_onset(d) = smoothstep(log(d / 1e-7) / log(100.0))
 
 function fluxes(tb::LiveFlux, d, o, A, L)
     e = o === nothing ? tb.e_unbound : o.e; d1 = D_NODES[2]; w = NaN
     if tb.law && 0 < d < d1                       # the whirl law between d = 0 and the first node
-        C = _whirl_C(tb, e); w = (log(1 / d1) + C) / (log(1 / d) + C)
+        C = _whirl_C(tb, e); w = (log(1 / d1) + C) / (log(1 / d) + C) * whirl_onset(d)
     end
     slice_fluxes(tb.S, max(d, 0.0), e, tb.dA, tb.dlnFu, _dx(tb, o, A, L), w)
 end
@@ -136,7 +164,7 @@ function _whirl_column(tb::LiveFlux, j, σ)
     lnN = ntuple(2) do k
         D0 = Nu[k] - exp(n0[k]); D1 = Nu[k] - exp(n1[k])               # deficits at nodes 0 and 1: D = G/(l + C)
         w = (D1 == D0 || D1 / (D1 - D0) <= 0) ? σ / σf : (D1 * (ℓ0 - ℓ1) / (D1 - D0)) / (ℓ + (D1 * ℓ1 - D0 * ℓ0) / (D0 - D1))
-        log(Nu[k] - D0 * w)
+        log(Nu[k] - D0 * w * whirl_onset(exp(5 - 1 / σ)))
     end
     (lnN[1], lnN[2], n0[3], n0[4], n0[5], n0[6])
 end

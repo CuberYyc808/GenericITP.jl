@@ -15,8 +15,9 @@ The inspiral–transition–plunge (ITP) of a point particle of mass $\mu$ into 
 This notebook computes a trajectory, plots it, computes its waveform and plots it, and goes through every setting one
 may want to change on the way. Units $G = c = M = 1$; waveforms are $r\,h/\mu$.
 
-**Run time** (one core of a laptop). A trajectory takes about 5–10 s, almost all of it the search for the anchor window
-(Sec. 1.2); a waveform mode takes about a minute. The first `itp_waveform` of a session also compiles (a minute or so).
+**Run time** (one core). A trajectory takes about a second, most of it the search for the anchor window (Sec. 1.2); the
+first one of a session adds a few seconds of compilation. A waveform mode takes about a minute; the first `itp_waveform`
+of a session also compiles (a minute or so).
 ''')
 
 code(r'''
@@ -61,7 +62,8 @@ the trajectory goes, at a hundred or two points of the $(d, e)$ plane.
 `T.info` records what was done. The **anchor window** $(\delta\mathcal{E}_-, \delta\mathcal{E}_+)$ is the range of
 energy offsets from the separatrix for which the anchor is the last apocentre; $U_a$ picks
 $\delta\mathcal{E}_a = \delta\mathcal{E}_- + U_a(\delta\mathcal{E}_+ - \delta\mathcal{E}_-)$. Finding the two ends takes
-about twenty trial integrations (Algorithm 1 of the paper) and is most of the run time.
+about a dozen trial integrations (Algorithm 1 of the paper; the whirl time of each trial tells how far it is from the
+end) and is most of the run time.
 ''')
 
 code(r'''

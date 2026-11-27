@@ -15,7 +15,7 @@ src/
 ├── Trajectory/        the trajectory of (a, e, x, mu, U_a, chi_a)
 │   ├── SeparatrixFluxes.jl  publication table of GSN fluxes (data/), nested barycentric interpolation, FluxSlice
 │   ├── LiveNorms.jl       the flux model along the trajectory (default): table fluxes, norms from torus averages
-│   ├── ForcedGeodesic.jl  radiation profile, Eqs. (17)-(25); forward and backward legs
+│   ├── ForcedGeodesic.jl  radiation profile, Eqs. (12)-(22); forward and backward legs
 │   ├── Anchor.jl          last-apocentre anchor, window (dE_-, dE_+), U_a
 │   ├── ITPTrajectory.jl   both legs + the KerrGeodesics plunge geodesic; itp_trajectory
 │   ├── Crossing.jl        ingoing / outgoing separatrix crossing (KerrGeodesics root classes)
@@ -53,6 +53,10 @@ e <= 0.9, d <= 1; data/README_separatrix_fluxes.md) with its nested barycentric 
 the energy flux has a median relative error of 2e-5. The trajectory takes the fluxes at the osculating (d, e), with the
 first order in x - x_s. Between d = 0 and the first node d = 1e-4 it uses the whirl law F = F_u - f/(ln(1/d) + C) through
 the two nodes, with C from the radial period (the table's polynomial in 1/(ln(1/d) + 5) is off by per cents there).
+Inside the first node d is computed from the energy offset, d = c(e) sqrt(E_sep - E): the near double root r_2, r_3 of
+R(r) fixes d only to ~1e-7 at e = 0.9, E_sep (R = R_r = 0) to rounding. Below d = 1e-5 the deficit F_u - F of the law
+is switched off smoothly, F = F_u at d = 1e-7 (`whirl_onset`): the law reaches F_u only like 1/ln(1/d), and the jump it
+would leave at the last resolved bound orbit makes an orbit that hovers on the unstable orbit chatter.
 
 **Norms.** N_E, N_L and k_R of the radiation profile are torus averages on the osculating orbit (`torus_average`: uniform
 nodes in the Mino-time radial phase, a few tens of nodes at any separatrix distance). `itp_trajectory` evaluates them along
@@ -61,16 +65,28 @@ nodes per trajectory, 1e-5 from the exact averages. k_R is switched on smoothly 
 1/e^2) and keeps its d = 1e-4 value closer to the separatrix. `flux_grid(a, x)` is the tabulated form of the same model
 (one-point tables on a grid in e, as in the first version of the package); trajectories of the two agree to 3e-3 M in t_LR.
 
-**Run time** (one core). A trajectory: 1-6 s, most of it the search for the anchor window (about twenty trial
-integrations, Brent's method on the whirl time); another U_a or n_back with the same window: under a second. A waveform
-mode: about a minute.
+**Run time** (one core). A trajectory: 0.3-2 s for most of the parameter space (24 cases from a = 0 to 0.99, e = 0.025
+to 0.9), most of it the search for the anchor window: about a dozen trial integrations, placed by the whirl time of the
+earlier ones (`anchor_window`); up to ~10 s for retrograde orbits at e = 0.9. Another U_a or n_back with the same
+window: under a second. The first trajectory of a session adds ~4 s of compilation (mostly the plunge geodesic of
+KerrGeodesics), the first `isso_trajectory` ~10 s. A waveform mode: about a minute.
 
 **Limits.**
 * Below e ~ 0.025 the anchor start fails (the anchor apocentre merges with the unstable orbit); use `isso_trajectory`.
-* Near-polar retrograde orbits are not covered: Eq. (24) divides by dR/dLz, which vanishes at r_0 = 2 - 2aE/Lz, and for
-  Lz < 0 small this radius lies on the trajectory. `itp_trajectory` says so (for a = 0.9 this is x between about -0.35 and 0).
+* Near-polar retrograde orbits are not covered. Eq. (21) divides by dR/dLz, which vanishes at r_0 = 2 - 2aE/Lz. For
+  Lz < 0 and small |x| this radius lies outside the light ring, on the trajectory, and there the mass shell drives Lz
+  away (dev/live/retro_pole.jl: at a = 0.9, x = -0.2 and -0.3, by 0.3-1 within 1e-5 of r_0). `itp_trajectory` stops with an error. Covered: x <= -0.05,
+  -0.15, -0.25, -0.33, -0.40, -0.43 for a = 0.1, 0.3, 0.5, 0.7, 0.9, 0.99 (to +-0.01 for e = 0.1-0.85;
+  dev/live/retro_limit.jl).
+* Tested for mu from 1e-7 to 1e-3 (the range of the paper); mu = 1e-2 fails.
+* At a = 0.99, e = 0.9, x = 0.7 (a corner of the flux table) the window search fails: k_R swings between +33 and -23
+  within one pericentre passage, and the drift of dE over a cycle is 40 times smaller than at x = 1. The table's Lz flux
+  there does not look consistent with its E and Q fluxes (dev/live/case_diag.jl, case_diag2.jl).
 * The flux table ends at e = 0.9 and a = 0.99; x = 0 is not in it.
-* The ends of the anchor window are defined to about 1e-12 in dE (the integration tolerance amplified by the whirl).
+* The ends of the anchor window. Within about mu Dm of an end (1e-11 in dE at mu = 1e-5) the orbit hovers on the
+  unstable orbit, which drifts with the radiation, and the outcome of a test is no longer monotone in dE. The search
+  places the end from the whirl time of the tests outside this region (`anchor_window`). To reproduce a trajectory
+  exactly, pin its window (`window=anchor_window(T)` or `read_window`).
 
 Conventions: G = c = M = 1, waveforms per unit mu. The anchor (last apocentre) is at lambda = 0; by default the
 history runs back through 3 apocentres and the source is switched on over the earliest radial period. v = t + r* and the

@@ -7,8 +7,8 @@
 #      value and slope continuity at the first node.
 #   3. The adiabatic path into (e_s, x_s): dC/dt = F(d(C)) backwards in time from d_min; as a curve C(d) it does not
 #      depend on mu.
-#   4. Norms on the path (torus averages, Eq. 25), their first-order dependence on (e, x) off the path, and the matching law
-#      N = N_u - G_N/(ln(1/d) + c_E) below d_min.
+#   4. Norms on the path (torus averages, Eqs. 17-18 and 22), their first-order dependence on (e, x) off the path, and the
+#      matching law N = N_u - G_N/(ln(1/d) + c_E) below d_min.
 
 "Cubic spline through (x, y) as a PPoly; left end :notaknot or a first derivative, right end :notaknot or :natural."
 function cubic_spline(x::Vector{Float64}, y::Vector{Float64}; left=:notaknot, right=:notaknot)
@@ -59,8 +59,8 @@ end
 """
     torus_average(a, equatorial, mu, E, L, Q, F; orbit=osculating_orbit(a, E, L, Q), n1=nothing, n2=16)
 
-Torus averages of the loss profiles on the bound orbit (E, Lz, Q), N = <s T_t>/<T_t> (Eqs. 21-22), and the radial-force
-constant k_R that makes the averaged Lz' of the mass shell (Eq. 24) equal to the flux (Eq. 25), with the fluxes
+Torus averages of the loss profiles on the bound orbit (E, Lz, Q), N = <s T_t>/<T_t> (Eqs. 17-18), and the radial-force
+constant k_R that makes the averaged Lz' of the mass shell (Eq. 21) equal to the flux (Eq. 22), with the fluxes
 F = (F_E, F_L, F_Q) of that orbit. Returns (N_E, N_L, k_R, p, e, a_E, a_Q, a_R, rates), where
 k_R = (r_L + (r_E/N_E) a_E + (r_Q/N_L) a_Q) / (2 (r_E/N_E) a_R), a_E = <R_E T_t s_E/R_L>/<T_t>, a_Q = <R_Q T_t s_L/R_L>/<T_t>,
 a_R = <u_r^2 T_t s_E/R_L>/<T_t> and r_k = -mu F_k.

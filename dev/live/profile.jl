@@ -21,13 +21,13 @@ for xx in (x, 1.0)
     println("==== x = $xx")
     for λ in (T.info["apocentres"][2] * 0.5, -0.3)
         y = collect(T.backward(λ)); du = zeros(8); E, L, Q = y[6], y[7], y[8]
-        o = G.osculating_orbit(a, E, L, Q); A = G.polar_amplitude(a, E, L, Q)[1]; d = G.separatrix_distance(tb, o, A, L)
+        o = G.osculating_orbit(a, E, L, Q); A = G.polar_amplitude(a, E, L, Q)[1]; d = G.separatrix_distance(tb, o, A, E, L, Q)
         n = 100000
         t1 = @elapsed for _ in 1:n; G.rhs!(du, y, M, λ); end
         t2 = @elapsed for _ in 1:n; G.osculating_orbit(a, E, L, Q); end
         t3 = @elapsed for _ in 1:n; fluxes(tb, d, o, A, L); end
         t4 = @elapsed for _ in 1:n; norms(tb, d, o, A, L); end
-        t5 = @elapsed for _ in 1:n; G.polar_amplitude(a, E, L, Q); G.separatrix_distance(tb, o, A, L); end
+        t5 = @elapsed for _ in 1:n; G.polar_amplitude(a, E, L, Q); G.separatrix_distance(tb, o, A, E, L, Q); end
         t6 = @elapsed for _ in 1:n; fluxes(tb.S, d, o.e); end
         al = @allocated G.rhs!(du, y, M, λ)
         bench(a, E, L, Q, tb, d, o, A, M, y)

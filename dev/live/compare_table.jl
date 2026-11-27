@@ -16,7 +16,7 @@ for λ in vcat(range(A[1], A[end]; length=13), range(A[end], T.λtaper; length=7
     s = y(λ); E, L, Q = s[6], s[7], s[8]; o = G.osculating_orbit(a, E, L, Q)
     o === nothing && (@printf("lambda %+8.3f: no bound osculating orbit\n", λ); continue)
     Ap = G.polar_amplitude(a, E, L, Q)[1]; dx = G._dx(tb, o, Ap, L)
-    dL = G.separatrix_distance(tb, o, Ap, L); dT = G.separatrix_distance(grid, o)
+    dL = G.separatrix_distance(tb, o, Ap, E, L, Q); dT = G.separatrix_distance(grid, o)
     FL = fluxes(tb, dL, o, Ap, L); FT = fluxes(grid, dT, o); NL = norms(tb, dL, o, Ap, L); NT = norms(grid, dT, o, Ap, L)
     @printf("lambda %+8.3f r %6.3f e %.5f dx %+.2e | d L %.4e T %.4e | F_E T/L-1 %+.1e F_L %+.1e F_Q %+.1e | N_E %+.1e N_L %+.1e | k_R L %+.4e T %+.4e\n",
             λ, s[1], o.e, dx, dL, dT, FT[1] / FL[1] - 1, FT[2] / FL[2] - 1, FT[3] == 0 ? 0.0 : FT[3] / FL[3] - 1, NT[1] / NL[1] - 1, NT[2] / NL[2] - 1, NL[3], NT[3])

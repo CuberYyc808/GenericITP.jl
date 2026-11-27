@@ -12,14 +12,12 @@ M = ITPModel(a, mu, flux, flux.equatorial, ru, rLR, rf, G.horizons(a)[1], Es, Ls
 w = try anchor_window(M, chi) catch err; println("anchor_window failed: ", sprint(showerror, err)[1:min(end, 200)]); nothing end
 w === nothing && exit()
 @printf("window dE- %.6e dE+ %.6e\n", w.dE_minus, w.dE_plus); flush(stdout)
-F = G.forward_leg(M, G.anchor_state(M, G.anchor_offset(w, U), chi))
-println("forward leg: retcode ", F.sol.retcode, ", ends at r = ", F.sol.u[end][1], " (r_LR ", rLR, ")")
-du = zeros(8)
-for λ in range(F.sol.t[1], F.sol.t[end]; length=4000)
-    y = F.sol(λ); r0 = 2 - 2a * y[6] / y[7]
-    (rLR < y[1] < ru + 0.3) || continue
-    G.rhs!(du, collect(y), M, λ)
-    abs(y[1] - r0) < 0.15 && @printf("lambda %.5f r %.6f r_0 %.6f Lz %+.8f Lz' %+.3e (Lz - L_s)/mu %+.2f\n", λ, y[1], r0, y[7], du[7], (y[7] - Ls) / mu)
+# the forward leg, stopped at a distance δ outside the zero of R_L (the leg itself does not get through: the step size collapses)
+y0 = G.anchor_state(M, G.anchor_offset(w, U), chi); du = zeros(8)
+for δ in (0.3, 0.1, 0.03, 0.01, 3e-3, 1e-3, 3e-4, 1e-4, 1e-5, 1e-6, 1e-8)
+    cb = G.DE.ContinuousCallback((u, t, i) -> u[1] - (2 - 2a * u[6] / u[7]) - δ, nothing, G.DE.terminate!)
+    t0 = time(); sol = G.DE.solve(G.DE.ODEProblem(G.rhs!, copy(y0), (0.0, 20000.0), M), G.DE.Vern9(); G.SOLVER..., maxiters=10^6, callback=cb, dense=false)
+    y = sol.u[end]; G.rhs!(du, y, M, sol.t[end])
+    @printf("r - r_0 = %.0e: lambda %.6f r %.6f r_0 %.6f (Lz - L_s)/mu %+.4e Lz' %+.3e (E - E_s)/mu %+.3f | %d steps, %.1f s, %s\n", δ, sol.t[end], y[1], 2 - 2a * y[6] / y[7],
+            (y[7] - Ls) / mu, du[7], (y[6] - Es) / mu, length(sol.t), time() - t0, sol.retcode); flush(stdout)
 end
-yL = F.sol.u[end]; @printf("at the end: (E - E_s)/mu %.3f (Lz - L_s)/mu %.3f (Q - Q_s)/mu %.3f, mass shell %.1e\n", (yL[6] - Es) / mu, (yL[7] - Ls) / mu, (yL[8] - Qs) / mu,
-                            abs(yL[2]^2 - G.Rpot(a, yL[6], yL[7], yL[8], yL[1])))

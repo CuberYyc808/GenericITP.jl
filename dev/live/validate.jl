@@ -63,7 +63,7 @@ end
 # exact norms on the osculating orbit of the state y, with the model's own d and fluxes
 function exact_norms(tb, a, y)
     E, L, Q = y[6], y[7], y[8]; o = G.osculating_orbit(a, E, L, Q); o === nothing && return nothing
-    A = G.polar_amplitude(a, E, L, Q)[1]; d = G.separatrix_distance(tb, o, A, L)
+    A = G.polar_amplitude(a, E, L, Q)[1]; d = G.separatrix_distance(tb, o, A, E, L, Q)
     d > 2e-6 || return nothing
     z = G.torus_average(a, tb.equatorial, 1.0, E, L, Q, fluxes(tb, d, o, A, L); orbit=o)
     w = o.e <= tb.e1 ? 0.0 : G.smoothstep((o.e - tb.e1) / (tb.e2 - tb.e1))

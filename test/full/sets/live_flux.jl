@@ -50,7 +50,7 @@ end
     for λ in range(T.λpast, T.λtaper; length=400)
         y = λ >= T.λsplit ? T.forward(λ) : T.backward(λ); E, L, Q = y[6], y[7], y[8]
         o = G.osculating_orbit(a, E, L, Q); o === nothing && continue
-        A = G.polar_amplitude(a, E, L, Q)[1]; d = G.separatrix_distance(tb, o, A, L); d > 1e-4 || continue
+        A = G.polar_amplitude(a, E, L, Q)[1]; d = G.separatrix_distance(tb, o, A, E, L, Q); d > 1e-4 || continue
         z = G.torus_average(a, false, 1.0, E, L, Q, fluxes(tb, d, o, A, L); orbit=o); N = norms(tb, d, o, A, L)
         worst = max(worst, abs(N[1] / z.NE - 1), abs(N[2] / z.NL - 1), abs(N[3] - z.kR) / abs(z.kR))
     end
@@ -83,4 +83,32 @@ end
     @test G.window_value(W, W.start) ≈ 1e-8 rtol = 1e-6
     @test 1 - G.window_value(W, W.lambda_rel) ≈ 1e-8 rtol = 1e-6
     @test W.start == A[1] && W.lambda_rel == A[3]
+end
+
+@testset "window search on the linear motion about a drifting barrier" begin
+    # exp(-κ2 tau) = x - x0 on the passing side; turning tests (sqrt(B + Bc) +- sqrt(Bc))^2, B = x0 - x (+: the barrier
+    # drifts towards the orbit, turning down to B = -Bc; -: away from it)
+    κ2, x0, tol = 3.5, -0.49, 1e-6
+    for Bc in (0.0, 3e-6, 1e-4)
+        fwd(x) = x > x0 + Bc ? (-1, -log(x - x0) / κ2) : (1, -2log(sqrt(x0 - x + Bc) + sqrt(Bc)) / κ2)
+        bwd(x) = x > x0 ? (-1, -log(x - x0) / κ2) : (1, -2log(sqrt(x0 - x + Bc) - sqrt(Bc) + 1e-300) / κ2)
+        e1, n1 = G.window_end(fwd, -0.5, 0.06, κ2, tol)
+        e2, n2 = G.window_end(bwd, -0.5, 0.06, κ2, tol)
+        @test abs(e1 - (x0 + Bc)) < 2tol && n1 <= 8
+        @test abs(e2 - x0) < 2tol && n2 <= 8
+    end
+    # tests whose time says nothing (no whirl): the end is bracketed by the outcome alone
+    flat(x) = x > x0 ? (-1, 5.0) : (1, 5.0)
+    e3, n3 = G.window_end(flat, -0.5, 0.06, κ2, tol)
+    @test abs(e3 - x0) < tol && n3 < 40
+end
+
+@testset "LiveFlux: d from the energy offset next to the separatrix" begin
+    a, e, x = 0.9, 0.85, 0.5; tb = LiveFlux(a, x)
+    for d in (8e-5, 3e-5, 1e-5, 1e-6)
+        p = tb.ps(e) + d; E, L, Q = G.constants_pex(a, p, e, x); o = G.osculating_orbit(a, E, L, Q)
+        A = G.polar_amplitude(a, E, L, Q)[1]
+        @test G.separatrix_distance(tb, o, A, E, L, Q) ≈ d rtol = 2e-3
+    end
+    @test G.whirl_onset(1e-7) == 0 && G.whirl_onset(1e-5) == 1
 end

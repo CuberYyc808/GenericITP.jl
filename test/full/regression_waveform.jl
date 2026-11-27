@@ -7,6 +7,9 @@ using GenericITP, Test, Printf
 include(joinpath(ENV["PROD_CODE"], "anchor_traj.jl"))
 import GenericPlunge as GP
 const INPUTS = ENV["PROD_INPUTS"]
+# the production code takes the radial roots of the osculating orbit from the eigenvalues of the companion matrix; the
+# comparison to rounding needs the same roots (GenericITP: Newton and Vieta, regression_production.jl)
+@eval GenericITP fast_radial_roots(a, E, L, Q) = nothing
 
 run(part) = isempty(ARGS) || part in ARGS        # one part per process: julia regression_waveform.jl waveform | isso
 
@@ -17,7 +20,7 @@ run("waveform") && @testset "full waveform, eccentric" begin
                        window=read_window(joinpath(INPUTS, "anchor", "reference_ecc_eta1e-05_U0.5.toml")))
     λrel, w = default_window(T)
     λLR = T.info["lambda_LR"]
-    t0 = time(); R = itp_waveform(T; lambda_rel=λrel, window=w, obs=(1.1, 0.0))   # the GenericPlunge default observer; t1 = time() - t0
+    t0 = time(); R = itp_waveform(T; lambda_rel=λrel, window=w, obs=(1.1, 0.0)); t1 = time() - t0   # obs: the GenericPlunge default
     po = GP.PlungeOrbit(P.T, :anchor, λrel, λLR, T.info["r_LR"], nothing, Dict{String,Any}())
     gw = GP.WindowConfig(extension_angle=nothing, extension_t=w.extension_t, past_margin=0.0)
     # GenericPlunge with the Letter Figure 1 "fid" settings = the GenericITP defaults

@@ -3,7 +3,7 @@
 # One table belongs to one separatrix point (a, e_s, x_s). Every quantity is a function of the distance to the separatrix
 # d = p - p_s(e) of the osculating orbit, stored as a cubic spline in ln d (SciPy PPoly layout):
 #   [rates]  F_E, F_L, F_Q(d): GSN orbit-averaged fluxes (infinity + horizon) per unit mass ratio, BL time;
-#   [norms]  N_E, N_L, k_R(d): torus averages of the loss profiles and the radial-force constant of Eq. (25),
+#   [norms]  N_E, N_L, k_R(d): torus averages of the loss profiles and the radial-force constant of Eq. (22),
 #            computed on the adiabatic path that reaches (e_s, x_s).
 # Below the first rate node (the whirl) the fluxes follow F = F_u - G/(ln(1/d) + c), which reaches the flux F_u of the
 # unstable spherical orbit at d -> 0 ([sep_law]); the norms follow the same law ([norm_law]). Beyond the last node the

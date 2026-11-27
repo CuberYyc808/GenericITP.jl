@@ -86,7 +86,7 @@ function part_lattice(a, e, x, n_back)
     t0 = time(); tb = LiveFlux(a, x); tm = time() - t0
     B = build(a, e, x, mu, U, chi; n_back=n_back, flux=tb); T = B.T
     @printf("a %.2f e %.2f x %+.2f n_back %d: LiveFlux %.2f s, %s; %d lattice nodes, %d torus averages\n", a, e, x, n_back, tm,
-            join(("$k $(round(v; digits=2)) s" for (k, v) in B.t), ", "), length(tb.nodes), tb.evaluations)
+            join(("$k $(round(v; digits=2)) s" for (k, v) in B.t), ", "), count(!isnan, view(tb.nodes, 1, :, :)), tb.evaluations)
     y(λ) = λ >= T.λsplit ? T.forward(λ) : T.backward(λ)
     mE = mL = mK = 0.0; dmax = 0.0; n = 0
     for λ in range(T.λpast, T.λtaper; length=4000)
@@ -114,7 +114,7 @@ function part_timing()
         B = build(a, e, x, 1e-5, 0.2, pi / 3; n_back=nb, flux=tb)
         tot = tm + sum(values(B.t))
         @printf("%s a %.2f e %.2f x %+.2f n_back %2d: total %.2f s = LiveFlux %.2f + %s; %d nodes, %d torus averages\n", k == 1 ? "first call " : "           ",
-                a, e, x, nb, tot, tm, join(("$k $(round(v; digits=2))" for (k, v) in B.t), " + "), length(tb.nodes), tb.evaluations)
+                a, e, x, nb, tot, tm, join(("$k $(round(v; digits=2))" for (k, v) in B.t), " + "), count(!isnan, view(tb.nodes, 1, :, :)), tb.evaluations)
         t0 = time(); T = itp_trajectory(a, e, x, 1e-5, 0.2, pi / 3; n_back=nb); @printf("            itp_trajectory as a whole: %.2f s\n", time() - t0)
     end
 end

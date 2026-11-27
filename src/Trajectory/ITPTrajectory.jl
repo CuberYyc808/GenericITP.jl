@@ -148,7 +148,7 @@ function itp_trajectory(a, e, x, mu, U_a, chi_a; n_back::Integer=3, window=nothi
     merge!(T.info, Dict{String,Any}("e" => e, "x" => x, "U_a" => U_a, "chi_a" => chi_a, "p_s" => ps,
         "Dm" => w.Dm, "dE_minus" => w.dE_minus, "dE_plus" => w.dE_plus, "dE_a" => dEa))
     T.info["crossing"] = crossing(T)
-    flux isa LiveFlux && (T.info["norm_nodes"] = length(flux.nodes); T.info["torus_averages"] = flux.evaluations)
+    flux isa LiveFlux && (T.info["norm_nodes"] = count(!isnan, view(flux.nodes, 1, :, :)); T.info["torus_averages"] = flux.evaluations)
     T
 end
 

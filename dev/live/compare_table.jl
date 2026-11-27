@@ -21,7 +21,9 @@ for λ in vcat(range(A[1], A[end]; length=13), range(A[end], T.λtaper; length=7
     @printf("lambda %+8.3f r %6.3f e %.5f dx %+.2e | d L %.4e T %.4e | F_E T/L-1 %+.1e F_L %+.1e F_Q %+.1e | N_E %+.1e N_L %+.1e | k_R L %+.4e T %+.4e\n",
             λ, s[1], o.e, dx, dL, dT, FT[1] / FL[1] - 1, FT[2] / FL[2] - 1, FT[3] == 0 ? 0.0 : FT[3] / FL[3] - 1, NT[1] / NL[1] - 1, NT[2] / NL[2] - 1, NL[3], NT[3])
 end
-# the live model without its x terms: d from the separatrix of x_s, fluxes of the slice of x_s
-tb2 = LiveFlux(a, x); tb2.psx = G.cubic_spline(collect(range(0.0, 0.96; length=97)), zeros(97)); tb2.dA = nothing; tb2.dlnFu = nothing
-T2 = itp_trajectory(a, e, x, mu, U, chi; flux=tb2)
-@printf("live, d and fluxes at x_s: dE- %.6e  dE+ %.6e  t_LR %.6f\n", T2.info["dE_minus"], T2.info["dE_plus"], T2.info["t_LR_raw"])
+# variants of the live model: the table's own interpolation inside the first d node; no x terms
+for (name, f) in (("live, table polynomial inside d_1", () -> LiveFlux(a, x; law=false)),
+                  ("live, d and fluxes at x_s", () -> (t = LiveFlux(a, x); t.psx = G.cubic_spline(collect(range(0.0, 0.96; length=97)), zeros(97)); t.dA = nothing; t.dlnFu = nothing; t)))
+    T2 = itp_trajectory(a, e, x, mu, U, chi; flux=f())
+    @printf("%s: dE- %.6e  dE+ %.6e  t_LR %.6f  phi_LR %.6f\n", name, T2.info["dE_minus"], T2.info["dE_plus"], T2.info["t_LR_raw"], T2.info["phi_LR_raw"])
+end

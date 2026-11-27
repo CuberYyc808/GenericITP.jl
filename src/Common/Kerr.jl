@@ -87,7 +87,7 @@ function fast_radial_roots(a, E, L, Q)
         f = P(r1); g = dP(r1)
         (g > 0 && isfinite(f)) || return nothing
         dx = f / g; r1 -= dx
-        abs(dx) <= 4eps() * abs(r1) && break
+        abs(dx) <= 1e-12 * abs(r1) && break               # quadratic convergence: the step applied leaves ~ dx^2
     end
     r4 = 0.0                                              # p > 0 and p' < 0 to the left of the smallest root
     if c0 != 0
@@ -95,7 +95,7 @@ function fast_radial_roots(a, E, L, Q)
             f = P(r4); g = dP(r4)
             g < 0 || return nothing
             dx = f / g; r4 -= dx
-            abs(dx) <= 4eps() * abs(r4) && break
+            abs(dx) <= 1e-12 * abs(r4) && break
         end
     end
     σ = -c1 - r1 - r4; π_ = c2 - r1 * r4 - (r1 + r4) * σ

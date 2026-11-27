@@ -206,8 +206,10 @@ function patch_weights(P::Patches, t, ::Val{N}) where {N}
     for j in r
         den += w[j-r0+1] / (t - X[j])
     end
-    (ntuple(i -> r0 <= i <= last(r) ? w[i-r0+1] / (t - X[i]) / den : 0.0, Val(N)), r)
+    _weights(Val(N), r, w, X, t, den)
 end
+# (a function of its own: a variable updated in a loop must not be captured by the closure)
+_weights(::Val{N}, r, w, X, t, den) where {N} = (ntuple(i -> first(r) <= i <= last(r) ? w[i-first(r)+1] / (t - X[i]) / den : 0.0, Val(N)), r)
 
 const E_NODES_MAX = 16
 
@@ -217,11 +219,13 @@ const E_NODES_MAX = 16
 
 The fluxes of the slice at separatrix distance d and eccentricity e (e beyond the last node takes the last node).
 `slice_fluxes` evaluates the slice with its node values shifted by dx times their x derivatives (dA, dlnFu, as the
-fields A, lnFu; `nothing` for no shift): the slice of x + dx to first order in dx.
+fields A, lnFu; `nothing` for no shift): the slice of x + dx to first order in dx. With a weight w (not NaN) and d inside
+the first node d_1 it returns (1 - w) F_u + w F(d_1) instead of the polynomial in the d coordinate (the whirl law, see
+LiveNorms.jl).
 """
 fluxes(S::FluxSlice, d, e) = slice_fluxes(S, d, e, nothing, nothing, 0.0)
 
-function slice_fluxes(S::FluxSlice, d, e, dA, dlnFu, dx)
+function slice_fluxes(S::FluxSlice, d, e, dA, dlnFu, dx, w=NaN)
     dmax = D_NODES[end]
     if d > dmax                                  # tanh continuation in ln d (blend width 0.05), as the one-point tables
         F0 = slice_fluxes(S, dmax, e, dA, dlnFu, dx); h = 1e-4; F1 = slice_fluxes(S, dmax * exp(-h), e, dA, dlnFu, dx)
@@ -229,8 +233,9 @@ function slice_fluxes(S::FluxSlice, d, e, dA, dlnFu, dx)
         return ntuple(i -> F0[i] + (F0[i] - F1[i]) / h * t, 3)
     end
     we, re = patch_weights(S.Pe, e_coordinate(clamp(e, 0.0, S.es[end])), Val(E_NODES_MAX))
-    wd, rd = d > 0 ? patch_weights(D_PATCHES, d_coordinate(d), Val(length(D_NODES))) :
-                     (ntuple(j -> j == 1 ? 1.0 : 0.0, Val(length(D_NODES))), 1:1)
+    wd, rd = d <= 0 ? (ntuple(j -> j == 1 ? 1.0 : 0.0, Val(length(D_NODES))), 1:1) :
+             isnan(w) ? patch_weights(D_PATCHES, d_coordinate(d), Val(length(D_NODES))) :
+                        (ntuple(j -> j == 1 ? 1 - w : j == 2 ? w : 0.0, Val(length(D_NODES))), 1:2)
     A = S.A; lnFu = S.lnFu
     ntuple(3) do i
         S.zero[i] && return 0.0

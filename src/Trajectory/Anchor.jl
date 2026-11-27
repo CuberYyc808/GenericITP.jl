@@ -18,7 +18,7 @@ end
 energy_offset(M::ITPModel, E, L, Q) = E - separatrix_energy(M.a, L, Q, M.ru, E)[1]
 
 """
-    anchor_window(M, χa; tol=1e-15) -> (Dm, dE_minus, dE_plus)
+    anchor_window(M, χa; tol=1e-12) -> (Dm, dE_minus, dE_plus)
 
 Algorithm 1 of the paper. Dm = dE_cyc is the drift of dE over one radial cycle, from the anchor with dE = 0 back to the
 previous apocentre. dE_- is searched on [-Dm, 0] and dE_+ on [0, Dm]; each test integrates from the anchor until an
@@ -29,10 +29,11 @@ The search uses the time of the test, not only its outcome. An orbit launched at
 window approaches the unstable orbit like e^(-kappa lambda), kappa = sqrt(R''(r_u)/2), and reaches its turning point
 (yes) or the top of the barrier (no) after a Mino time tau = ln(1/delta)/(2 kappa) + const, with the same constant on
 both sides (the saddle is symmetric). So s = +-exp(-2 kappa tau) is close to linear in dE through the end of the window,
-and Brent's method on s reaches the bracket in about ten tests where bisection of the outcome takes log2(Dm/tol) ~ 31.
-The bracket is the same.
+and Brent's method on s reaches the bracket in about ten tests where bisection of the outcome takes log2(Dm/tol).
+`tol` is at the noise of the tests: within ~1e-12 of the end the outcome of a test is no longer monotone in dE (the
+integration tolerance, amplified by the whirl), so a tighter bracket carries no information.
 """
-function anchor_window(M::ITPModel, χa; tol=1e-15)
+function anchor_window(M::ITPModel, χa; tol=1e-12)
     y1 = backward_leg(M, anchor_state(M, 0.0, χa), 1; dense=false).apocentres[1][2]
     Dm = -energy_offset(M, y1[6], y1[7], y1[8])
     κ2 = sqrt(2 * Rrr(M.a, M.Es, M.Ls, M.Qs, M.ru))                   # 2 kappa

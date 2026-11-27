@@ -21,25 +21,78 @@ energy_offset(M::ITPModel, E, L, Q) = E - separatrix_energy(M.a, L, Q, M.ru, E)[
     anchor_window(M, χa; tol=1e-15) -> (Dm, dE_minus, dE_plus)
 
 Algorithm 1 of the paper. Dm = dE_cyc is the drift of dE over one radial cycle, from the anchor with dE = 0 back to the
-previous apocentre. dE_- is bisected on [-Dm, 0] and dE_+ on [0, Dm]; each test integrates from the anchor until an
-inner turning point (yes) or r_LR (no), forward for dE_- and backward for dE_+.
+previous apocentre. dE_- is searched on [-Dm, 0] and dE_+ on [0, Dm]; each test integrates from the anchor until an
+inner turning point (yes) or r_LR (no), forward for dE_- and backward for dE_+, and the end of the window is bracketed to
+`tol`.
+
+The search uses the time of the test, not only its outcome. An orbit launched at a distance delta from the end of the
+window approaches the unstable orbit like e^(-kappa lambda), kappa = sqrt(R''(r_u)/2), and reaches its turning point
+(yes) or the top of the barrier (no) after a Mino time tau = ln(1/delta)/(2 kappa) + const, with the same constant on
+both sides (the saddle is symmetric). So s = +-exp(-2 kappa tau) is close to linear in dE through the end of the window,
+and Brent's method on s reaches the bracket in about ten tests where bisection of the outcome takes log2(Dm/tol) ~ 31.
+The bracket is the same.
 """
 function anchor_window(M::ITPModel, χa; tol=1e-15)
     y1 = backward_leg(M, anchor_state(M, 0.0, χa), 1; dense=false).apocentres[1][2]
     Dm = -energy_offset(M, y1[6], y1[7], y1[8])
-    returns(dE) = !isempty(forward_leg(M, anchor_state(M, dE, χa); stop_at_pericentre=true, dense=false).pericentres)
-    has_past(dE) = !isempty(backward_leg(M, anchor_state(M, dE, χa), 1; stop_at_pericentre=true, dense=false).pericentres)
+    κ2 = sqrt(2 * Rrr(M.a, M.Es, M.Ls, M.Qs, M.ru))                   # 2 kappa
+    function forward(dE)                                               # + turns at a pericentre, - passes the barrier
+        F = forward_leg(M, anchor_state(M, dE, χa); stop_at_pericentre=true, dense=false)
+        isempty(F.pericentres) ? (-1, F.sol.t[end]) : (1, F.pericentres[1])
+    end
+    function backward(dE)                                              # + has a pericentre in its past, - comes over the barrier
+        B = backward_leg(M, anchor_state(M, dE, χa), 1; stop_at_pericentre=true, dense=false)
+        isempty(B.pericentres) ? (-1, -B.sol.t[end]) : (1, -B.pericentres[1])
+    end
     step = tol * max(1.0, abs(M.Es))
-    lo, hi = -Dm, 0.0
-    while hi - lo > step
-        mid = (lo + hi) / 2; returns(mid) ? (lo = mid) : (hi = mid)
+    _, dEm = window_end(forward, -Dm, 0.0, κ2, step)
+    dEp, _ = window_end(backward, 0.0, Dm, κ2, step)
+    (Dm=Dm, dE_minus=dEm, dE_plus=dEp)
+end
+
+"""
+    window_end(test, x_yes, x_no, κ2, step) -> (x_yes, x_no)
+
+The point where test(x) = (sign, tau) changes sign, bracketed to `step`: Brent's method on s = sign exp(-κ2 (tau - tau_0)).
+Returns the two ends of the final bracket, the last "yes" and the first "no".
+"""
+function window_end(test, x_yes, x_no, κ2, step)
+    τ0 = Ref(NaN)
+    f(x) = ((σ, τ) = test(x); isnan(τ0[]) && (τ0[] = τ); σ * exp(-κ2 * (τ - τ0[])))
+    a, b = x_yes, x_no; fa, fb = f(a), f(b)
+    (fa > 0 && fb < 0) || error("anchor window: the tests at the two ends of [$x_yes, $x_no] do not differ")
+    c, fc = a, fa; d = e = b - a
+    for _ in 1:200
+        if (fb > 0) == (fc > 0)
+            c, fc = a, fa; d = e = b - a
+        end
+        if abs(fc) < abs(fb)
+            a, b, c = b, c, b; fa, fb, fc = fb, fc, fb
+        end
+        tol1 = 2eps() * abs(b) + step / 2; xm = (c - b) / 2
+        abs(xm) <= tol1 && break
+        if abs(e) >= tol1 && abs(fa) > abs(fb)
+            s = fb / fa
+            if a == c
+                p = 2xm * s; q = 1 - s
+            else
+                q = fa / fc; r = fb / fc
+                p = s * (2xm * q * (q - r) - (b - a) * (r - 1)); q = (q - 1) * (r - 1) * (s - 1)
+            end
+            p > 0 ? (q = -q) : (p = -p)
+            if 2p < min(3xm * q - abs(tol1 * q), abs(e * q))
+                e = d; d = p / q
+            else
+                d = xm; e = d
+            end
+        else
+            d = xm; e = d
+        end
+        a, fa = b, fb
+        b += abs(d) > tol1 ? d : copysign(tol1, xm)
+        fb = f(b)
     end
-    dEm = hi
-    lo, hi = 0.0, Dm
-    while hi - lo > step
-        mid = (lo + hi) / 2; has_past(mid) ? (lo = mid) : (hi = mid)
-    end
-    (Dm=Dm, dE_minus=dEm, dE_plus=lo)
+    fb > 0 ? (b, c) : (c, b)
 end
 
 """

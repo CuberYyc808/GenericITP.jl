@@ -64,10 +64,11 @@ _cb(f, up, down) = DE.ContinuousCallback(f, up, down)
     forward_leg(M, y0; stop_at_pericentre=false)
 
 Integrate from the anchor towards the plunge. Records pericentres (u_r: - to +, R_r > 0) and the start of the turn-off
-r_f; stops at the light ring.
+r_f; stops at the light ring. With stop_at_pericentre (window search) it stops at the first pericentre or when it passes
+the top of the barrier (the minimum of R: R_r = 0 with R_rr > 0), `barrier`, whichever comes first.
 """
 function forward_leg(M::ITPModel, y0; stop_at_pericentre=false, dense=true)
-    pericentres = Float64[]; apocentres = Float64[]; λtaper = Ref(NaN)
+    pericentres = Float64[]; apocentres = Float64[]; λtaper = Ref(NaN); λbarrier = Ref(NaN)
     function pericentre!(i)
         if i.t > 1e-6 && Rr(M.a, i.u[6], i.u[7], i.u[8], i.u[1]) > 0
             push!(pericentres, i.t)
@@ -75,21 +76,32 @@ function forward_leg(M::ITPModel, y0; stop_at_pericentre=false, dense=true)
         end
     end
     apocentre!(i) = i.t > 1e-6 && push!(apocentres, i.t)
+    barrier!(i) = _barrier!(i, M, λbarrier)
     callbacks = DE.CallbackSet(_cb((u, t, i) -> u[2], pericentre!, apocentre!),
                                _cb((u, t, i) -> u[1] - M.rLR, nothing, DE.terminate!),
                                _cb((u, t, i) -> u[1] - M.rf, nothing, i -> (λtaper[] = i.t)))
+    stop_at_pericentre && (callbacks = DE.CallbackSet(callbacks, _cb((u, t, i) -> Rr(M.a, u[6], u[7], u[8], u[1]), barrier!, barrier!)))
     sol = DE.solve(DE.ODEProblem(rhs!, copy(y0), (0.0, 20000.0), M), DE.Vern9(); SOLVER..., callback=callbacks, dense=dense)
-    (sol=sol, pericentres=pericentres, apocentres=apocentres, λtaper=λtaper[], λLR=sol.t[end], yLR=sol.u[end])
+    (sol=sol, pericentres=pericentres, apocentres=apocentres, λtaper=λtaper[], λLR=sol.t[end], yLR=sol.u[end], barrier=λbarrier[])
+end
+
+# the top of the barrier, where the radial motion is slowest: R_r = 0 at the minimum of R (R_rr > 0)
+function _barrier!(i, M::ITPModel, λbarrier)
+    if abs(i.t) > 1e-6 && Rrr(M.a, i.u[6], i.u[7], i.u[8], i.u[1]) > 0
+        λbarrier[] = i.t; DE.terminate!(i)
+    end
+    nothing
 end
 
 """
     backward_leg(M, y0, n_apo; stop_at_pericentre=false)
 
 Integrate from the anchor back into the inspiral through n_apo earlier apocentres (u_r = 0 with R_r < 0). With
-stop_at_pericentre it stops at the previous pericentre or at the light ring, whichever comes first (window search).
+stop_at_pericentre (window search) it stops at the previous pericentre or at the top of the barrier (`barrier`),
+whichever comes first.
 """
 function backward_leg(M::ITPModel, y0, n_apo; stop_at_pericentre=false, dense=true)
-    apocentres = Tuple{Float64,Vector{Float64}}[]; pericentres = Float64[]
+    apocentres = Tuple{Float64,Vector{Float64}}[]; pericentres = Float64[]; λbarrier = Ref(NaN)
     function turn!(i)
         abs(i.t) <= 1e-6 && return nothing              # the anchor itself
         if Rr(M.a, i.u[6], i.u[7], i.u[8], i.u[1]) < 0
@@ -101,9 +113,11 @@ function backward_leg(M::ITPModel, y0, n_apo; stop_at_pericentre=false, dense=tr
         end
         nothing
     end
+    barrier!(i) = _barrier!(i, M, λbarrier)
     turns = _cb((u, t, i) -> u[2], turn!, turn!)
-    callbacks = stop_at_pericentre ? DE.CallbackSet(turns, _cb((u, t, i) -> u[1] - M.rLR, DE.terminate!, DE.terminate!)) :
+    callbacks = stop_at_pericentre ? DE.CallbackSet(turns, _cb((u, t, i) -> u[1] - M.rLR, DE.terminate!, DE.terminate!),
+                                                    _cb((u, t, i) -> Rr(M.a, u[6], u[7], u[8], u[1]), barrier!, barrier!)) :
                                      DE.CallbackSet(turns)
     sol = DE.solve(DE.ODEProblem(rhs!, copy(y0), (0.0, -20000.0), M), DE.Vern9(); SOLVER..., callback=callbacks, dense=dense)
-    (sol=sol, apocentres=apocentres, pericentres=pericentres)
+    (sol=sol, apocentres=apocentres, pericentres=pericentres, barrier=λbarrier[])
 end

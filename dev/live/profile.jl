@@ -1,6 +1,20 @@
 # Where the time of itp_trajectory goes (Cluster): the right-hand side piece by piece, and the legs of the window search.
 using GenericITP, Printf
 import GenericITP as G
+# micro-benchmarks inside functions (no global-scope overhead)
+function bench(a, E, L, Q, tb, d, o, A, M, y, n=200000)
+    du = zeros(8)
+    t1 = @elapsed for _ in 1:n; G.fast_radial_roots(a, E, L, Q); end
+    t2 = @elapsed for _ in 1:n; G.osculating_orbit(a, E, L, Q); end
+    t3 = @elapsed for _ in 1:n; fluxes(tb, d, o, A, L); end
+    t4 = @elapsed for _ in 1:n; norms(tb, d, o, A, L); end
+    t5 = @elapsed for _ in 1:n; G.rhs!(du, y, M, 0.0); end
+    t6 = @elapsed for _ in 1:n; G.radial_roots_sorted(a, E, L, Q); end
+    al = (@allocated(G.fast_radial_roots(a, E, L, Q)), @allocated(G.osculating_orbit(a, E, L, Q)), @allocated(fluxes(tb, d, o, A, L)),
+          @allocated(norms(tb, d, o, A, L)), @allocated(G.rhs!(du, y, M, 0.0)))
+    @printf("   in functions: fast roots %.3f us (%s), osculating_orbit %.3f, eigenvalue roots %.3f, fluxes %.3f, norms %.3f, rhs %.3f us; bytes %s\n",
+            1e6t1 / n, G.fast_radial_roots(a, E, L, Q) === nothing ? "nothing!" : "ok", 1e6t2 / n, 1e6t6 / n, 1e6t3 / n, 1e6t4 / n, 1e6t5 / n, al)
+end
 a, e, x, mu, U, chi = 0.9, 0.85, 0.5, 1e-5, 0.2, pi / 3
 for xx in (x, 1.0)
     tb = LiveFlux(a, xx); T = itp_trajectory(a, e, xx, mu, U, chi; flux=tb); M = T.model
@@ -16,6 +30,7 @@ for xx in (x, 1.0)
         t5 = @elapsed for _ in 1:n; G.polar_amplitude(a, E, L, Q); G.separatrix_distance(tb, o, A, L); end
         t6 = @elapsed for _ in 1:n; fluxes(tb.S, d, o.e); end
         al = @allocated G.rhs!(du, y, M, λ)
+        bench(a, E, L, Q, tb, d, o, A, M, y)
         @printf("lambda %+7.2f d %.2e: rhs %.2f us (%d bytes) = roots %.2f + fluxes %.2f (one slice %.2f) + norms %.2f + amplitude, d %.2f + rest\n",
                 λ, d, 1e6t1 / n, al, 1e6t2 / n, 1e6t3 / n, 1e6t6 / n, 1e6t4 / n, 1e6t5 / n)
     end

@@ -146,23 +146,29 @@ orbit (r_a = r_p, found as a conjugate pair within rounding) gives e = 0.
 """
 function osculating_orbit(a, E, L, Q)
     zf = fast_radial_roots(a, E, L, Q)
-    z = zf === nothing ? radial_roots_sorted(a, E, L, Q) : zf
+    zf === nothing ? _osculating(a, E, L, Q, radial_roots_sorted(a, E, L, Q)) : _osculating(a, E, L, Q, zf)
+end
+
+function _osculating(a, E, L, Q, z)
     # nearly circular: the double root r_a = r_p comes out as a pair with a tiny imaginary part
     if abs(imag(z[1])) > 0 && abs(imag(z[1])) < 1e-6 * real(z[1]) && imag(z[3]) == 0 && real(z[3]) < real(z[1])
         rc = real(z[1])
         return (p=rc, e=0.0, r1=rc, r2=rc, r3=real(z[3]), r4=real(z[4]))
     end
-    if maximum(abs(imag(z[k])) for k in 1:3) > 1e-12 * abs(real(z[1]))
-        # near e = 0 and the separatrix three roots crowd together and the eigenvalues carry ~eps^(1/3) errors: polish them
-        # and call a root real when its nearest conjugate is itself (conjugate pairing, as KerrGeodesics does)
-        z = polished_roots(a, E, L, Q, z)
-        isreal_(i) = argmin(j -> abs(z[i] - conj(z[j])), 1:4) == i
-        all(isreal_, 1:3) || return nothing
-        z = sort(real.(z); rev=true)
-    end
+    # near e = 0 and the separatrix three roots crowd together and carry ~eps^(1/3) errors: polish them
+    max(abs(imag(z[1])), abs(imag(z[2])), abs(imag(z[3]))) > 1e-12 * abs(real(z[1])) && return _osculating_polished(a, E, L, Q, z)
     real(z[2]) <= real(z[3]) && return nothing
     ra, rp = real(z[1]), real(z[2])
     (p=2ra * rp / (ra + rp), e=(ra - rp) / (ra + rp), r1=ra, r2=rp, r3=real(z[3]), r4=real(z[4]))
+end
+
+# Aberth polish; a root is real when its nearest conjugate is itself (conjugate pairing, as KerrGeodesics does)
+function _osculating_polished(a, E, L, Q, z)
+    w = polished_roots(a, E, L, Q, z)
+    all(i -> argmin(j -> abs(w[i] - conj(w[j])), 1:4) == i, 1:3) || return nothing
+    r = sort(real.(w); rev=true)
+    r[2] <= r[3] && return nothing
+    (p=2r[1] * r[2] / (r[1] + r[2]), e=(r[1] - r[2]) / (r[1] + r[2]), r1=r[1], r2=r[2], r3=r[3], r4=r[4])
 end
 
 """

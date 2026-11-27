@@ -77,7 +77,7 @@ Compilation: precompiling the package runs short trajectories and a short wavefo
 the first trajectory of a session adds ~4 s (mostly the plunge geodesic of KerrGeodesics) and the first waveform ~5 s.
 A waveform mode: 15-40 s for eccentric trajectories (2000-2400 frequencies, each a GSN radial solve, radial and angular
 tables and a sum over the source nodes), 40-200 s for ISSO / ISCO plunges, whose long histories need 1e5-6e5 source nodes
-(a = 0.9: x = +1 37 s, x = 0.5 90 s, x = -1 200 s; a = 0: 100 s). The transform to the time domain is a BLAS matrix
+(a = 0.9: x = +1 35 s, x = 0.5 60-80 s, x = -1 150-200 s; a = 0: 80-100 s, depending on the node). The transform to the time domain is a BLAS matrix
 product on the uniform grid (`transform`; ~1% of the time for eccentric sources, 5-20% for the longest).
 Frequencies below wband/4 are summed on coarser node sets (`coarse_nodes`, `SourceConfig(levels=4)`); this changes h at
 ~1e-10 of its peak near the merger, the size of the differences between two equally fine node layouts, and leaves the late

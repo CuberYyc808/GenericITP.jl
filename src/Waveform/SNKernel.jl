@@ -10,7 +10,8 @@ Base.@kwdef struct ConvolutionConfig
     theta_obs::Float64 = pi / 2           # observer direction (theta_obs, phi_obs); default edge-on
     phi_obs::Float64 = 0.0
     mu::Float64 = 1.0
-    Lint::Float64 = 8.0                    # r* length of a radial table interval
+    Lint::Float64 = 4.0                    # r* length of a radial table interval (8 before 2026-11-27: shorter intervals need fewer
+                                           # coefficients per node, 10-15% faster on the long sources of ISCO / ISSO plunges)
     ytab_tol::Float64 = 1e-13              # Chebyshev tail of a radial interval relative to the interval maximum
     ytab_ppw::Float64 = 0.5                # first try of a radial interval: 20 (+ ytab_ppw |omega| Lint outside the horizon zone) points
     ntheta::Int = 24                       # first try of the theta table; grown until the tail is below stab_tol

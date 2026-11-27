@@ -66,6 +66,60 @@ function radial_roots_sorted(a, E, L, Q)
     sort(complex.(eigvals(C)); by=z -> -real(z))
 end
 
+"""
+    fast_radial_roots(a, E, L, Q) -> the four roots (complex, sorted by decreasing real part) or `nothing`
+
+The roots of R(r) for E < 1 without the eigenvalue solver. With p = R/(E^2 - 1) = x^4 + c1 x^3 + c2 x^2 + c3 x + c0, two
+real roots come from Newton's method, the largest from above (starting at the sum of the roots) and the smallest from
+x = 0 (both monotone when the roots are real), and the other two from Vieta's formulas, sigma = -c1 - r1 - r4 and
+pi = c2 - r1 r4 - (r1 + r4) sigma. The two remaining Vieta relations check the result; `nothing` when they fail or
+Newton leaves its monotone branch (the caller then uses the eigenvalues). This is the call made at every step of the
+trajectory integration.
+"""
+function fast_radial_roots(a, E, L, Q)
+    c4 = E^2 - 1
+    c4 < 0 || return nothing
+    c1 = 2 / c4; c2 = (a^2 * c4 - L^2 - Q) / c4; c3 = 2((L - a * E)^2 + Q) / c4; c0 = -a^2 * Q / c4
+    P(x) = (((x + c1) * x + c2) * x + c3) * x + c0
+    dP(x) = ((4x + 3c1) * x + 2c2) * x + c3
+    r1 = -c1                                              # p > 0 and p' > 0 to the right of the largest root
+    for _ in 1:200
+        f = P(r1); g = dP(r1)
+        (g > 0 && isfinite(f)) || return nothing
+        dx = f / g; r1 -= dx
+        abs(dx) <= 4eps() * abs(r1) && break
+    end
+    r4 = 0.0                                              # p > 0 and p' < 0 to the left of the smallest root
+    if c0 != 0
+        for _ in 1:200
+            f = P(r4); g = dP(r4)
+            g < 0 || return nothing
+            dx = f / g; r4 -= dx
+            abs(dx) <= 4eps() * abs(r4) && break
+        end
+    end
+    σ = -c1 - r1 - r4; π_ = c2 - r1 * r4 - (r1 + r4) * σ
+    e3 = r1 * r4 * σ + (r1 + r4) * π_; e4 = r1 * r4 * π_
+    abs(e3 + c3) <= 1e-10 * (abs(r1 * r4 * σ) + abs((r1 + r4) * π_) + abs(c3)) || return nothing
+    abs(e4 - c0) <= 1e-10 * (abs(e4) + abs(c0)) || return nothing
+    D = σ^2 - 4π_
+    if D >= 0
+        s = sqrt(D); ra = (σ + s) / 2; rb = ra == 0 ? 0.0 : π_ / ra
+        z2 = complex(ra); z3 = complex(rb)
+    else
+        z2 = complex(σ / 2, sqrt(-D) / 2); z3 = conj(z2)
+    end
+    _sort4(complex(r1), z2, z3, complex(r4))
+end
+
+# four numbers by decreasing real part (sorting network)
+function _sort4(a, b, c, d)
+    real(a) < real(b) && ((a, b) = (b, a)); real(c) < real(d) && ((c, d) = (d, c))
+    real(a) < real(c) && ((a, c) = (c, a)); real(b) < real(d) && ((b, d) = (d, b))
+    real(b) < real(c) && ((b, c) = (c, b))
+    (a, b, c, d)
+end
+
 "Aberth iterations on the quartic R(r)/(E^2 - 1) from the starting roots z."
 function polished_roots(a, E, L, Q, z; iterations=30)
     c4 = E^2 - 1
@@ -91,7 +145,8 @@ r_a = p/(1-e), r_p = p/(1+e). `nothing` when the orbit has no bound part (r_2, r
 orbit (r_a = r_p, found as a conjugate pair within rounding) gives e = 0.
 """
 function osculating_orbit(a, E, L, Q)
-    z = radial_roots_sorted(a, E, L, Q)
+    zf = fast_radial_roots(a, E, L, Q)
+    z = zf === nothing ? radial_roots_sorted(a, E, L, Q) : zf
     # nearly circular: the double root r_a = r_p comes out as a pair with a tiny imaginary part
     if abs(imag(z[1])) > 0 && abs(imag(z[1])) < 1e-6 * real(z[1]) && imag(z[3]) == 0 && real(z[3]) < real(z[1])
         rc = real(z[1])

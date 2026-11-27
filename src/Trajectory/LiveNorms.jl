@@ -22,6 +22,7 @@
 mutable struct LiveFlux
     a::Float64; x_s::Float64; equatorial::Bool
     S::FluxSlice; Sup::FluxSlice; Sdn::FluxSlice     # slices at x_s and x_s +- hx
+    dA::Union{Nothing,Array{Float64,3}}; dlnFu::Union{Nothing,Matrix{Float64}}   # x derivatives of the node values of S
     hx::Float64
     ps::PPoly; psx::PPoly                            # p_s(e) at x_s and its x derivative
     e_unbound::Float64
@@ -47,8 +48,8 @@ k_R is switched on between e1 and e2.
 function LiveFlux(a, x; fluxes::SeparatrixFluxes=default_fluxes(), hσ=0.0025, he=0.01, e1=0.02, e2=0.05)
     eq = abs(x) == 1; hx = eq ? 0.0 : min(1e-3, (1 - abs(x)) / 2)
     eg = collect(range(0.0, 0.96; length=97)); sep(xx) = [KG.kerr_geo_separatrix(a, e, xx) for e in eg]
-    S = FluxSlice(fluxes, a, x)
-    LiveFlux(Float64(a), Float64(x), eq, S, eq ? S : FluxSlice(fluxes, a, x + hx), eq ? S : FluxSlice(fluxes, a, x - hx), hx,
+    S = FluxSlice(fluxes, a, x); Sup = eq ? S : FluxSlice(fluxes, a, x + hx); Sdn = eq ? S : FluxSlice(fluxes, a, x - hx)
+    LiveFlux(Float64(a), Float64(x), eq, S, Sup, Sdn, eq ? nothing : (Sup.A .- Sdn.A) ./ 2hx, eq ? nothing : (Sup.lnFu .- Sdn.lnFu) ./ 2hx, hx,
              cubic_spline(eg, sep(x)), cubic_spline(eg, eq ? zeros(length(eg)) : (sep(x + hx) .- sep(x - hx)) ./ 2hx),
              0.0, hσ, he, e1, e2, Dict{NTuple{2,Int},NTuple{6,Float64}}(), Dict{Int,NTuple{2,Float64}}(),
              Dict{NTuple{2,Int},Float64}(), 0)
@@ -61,13 +62,7 @@ _dx(tb::LiveFlux, o, A, L) = (tb.equatorial || o === nothing) ? 0.0 : sign(L) * 
 
 separatrix_distance(tb::LiveFlux, o, A, L) = o === nothing ? -1.0 : o.p - tb.ps(o.e) - tb.psx(o.e) * _dx(tb, o, A, L)
 
-function fluxes(tb::LiveFlux, d, o, A, L)
-    e = o === nothing ? tb.e_unbound : o.e; dd = max(d, 0.0)
-    F = fluxes(tb.S, dd, e); dx = _dx(tb, o, A, L)
-    dx == 0 && return F
-    Fu = fluxes(tb.Sup, dd, e); Fd = fluxes(tb.Sdn, dd, e)
-    ntuple(k -> F[k] + (Fu[k] - Fd[k]) / (2 * tb.hx) * dx, 3)
-end
+fluxes(tb::LiveFlux, d, o, A, L) = slice_fluxes(tb.S, max(d, 0.0), o === nothing ? tb.e_unbound : o.e, tb.dA, tb.dlnFu, _dx(tb, o, A, L))
 
 _node_e(tb::LiveFlux, j) = j == 0 ? 1e-4 : j * tb.he               # the e = 0 node just off the circular orbit
 _psep(tb::LiveFlux, j, k) = get!(() -> KG.kerr_geo_separatrix(tb.a, _node_e(tb, j), tb.x_s + k * tb.hx), tb.psep, (j, k))

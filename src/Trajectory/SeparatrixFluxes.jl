@@ -163,8 +163,17 @@ struct FluxSlice
     es::Vector{Float64}
     V::Vector{Vector{NTuple{3,Float64}}}     # per e node, the values at D_NODES
     Pe::Patches                              # sqrt(e) patches of the e nodes
+    A::Array{Float64,3}                      # the same values as A[d node, e node, component]
+    lnFu::Matrix{Float64}                    # ln |F_u| [component, e node]
+    sgn::NTuple{3,Float64}                   # sign of each component
+    zero::NTuple{3,Bool}                     # component identically zero (the Carter flux of an equatorial orbit)
 end
-FluxSlice(a, x, es, V) = FluxSlice(a, x, es, V, e_patches(es))
+function FluxSlice(a, x, es, V)
+    A = [V[k][j][i] for j in 1:length(D_NODES), k in eachindex(es), i in 1:3]
+    zero = ntuple(i -> all(v -> v[1][i] == 0, V), 3)
+    lnFu = [zero[i] ? 0.0 : log(abs(V[k][1][i])) for i in 1:3, k in eachindex(es)]
+    FluxSlice(a, x, es, V, e_patches(es), A, lnFu, ntuple(i -> sign(V[1][1][i]), 3), zero)
+end
 
 function FluxSlice(S::SeparatrixFluxes, a, x)
     br = x >= 0 ? 'P' : 'R'
@@ -183,19 +192,63 @@ function FluxSlice(S::SeparatrixFluxes, a, x)
     FluxSlice(Float64(a), Float64(x), es, V)
 end
 
-function fluxes(S::FluxSlice, d, e)
+# normalized barycentric weights of the patch that holds t, as a tuple over all nodes (zero outside), and the patch
+function patch_weights(P::Patches, t, ::Val{N}) where {N}
+    k = 1
+    while k < length(P.ranges) && t > P.X[last(P.ranges[k])]
+        k += 1
+    end
+    r = P.ranges[k]; w = P.w[k]; X = P.X; r0 = first(r)
+    for j in r
+        abs(X[j] - t) <= 1e-13 && return (ntuple(i -> i == j ? 1.0 : 0.0, Val(N)), j:j)
+    end
+    den = 0.0
+    for j in r
+        den += w[j-r0+1] / (t - X[j])
+    end
+    (ntuple(i -> r0 <= i <= last(r) ? w[i-r0+1] / (t - X[i]) / den : 0.0, Val(N)), r)
+end
+
+const E_NODES_MAX = 16
+
+"""
+    fluxes(S::FluxSlice, d, e) -> (F_E, F_L, F_Q)
+    slice_fluxes(S, d, e, dA, dlnFu, dx)
+
+The fluxes of the slice at separatrix distance d and eccentricity e (e beyond the last node takes the last node).
+`slice_fluxes` evaluates the slice with its node values shifted by dx times their x derivatives (dA, dlnFu, as the
+fields A, lnFu; `nothing` for no shift): the slice of x + dx to first order in dx.
+"""
+fluxes(S::FluxSlice, d, e) = slice_fluxes(S, d, e, nothing, nothing, 0.0)
+
+function slice_fluxes(S::FluxSlice, d, e, dA, dlnFu, dx)
     dmax = D_NODES[end]
     if d > dmax                                  # tanh continuation in ln d (blend width 0.05), as the one-point tables
-        F0 = fluxes(S, dmax, e); h = 1e-4; F1 = fluxes(S, dmax * exp(-h), e)
+        F0 = slice_fluxes(S, dmax, e, dA, dlnFu, dx); h = 1e-4; F1 = slice_fluxes(S, dmax * exp(-h), e, dA, dlnFu, dx)
         t = 0.05 * tanh((log(d) - log(dmax)) / 0.05)
         return ntuple(i -> F0[i] + (F0[i] - F1[i]) / h * t, 3)
     end
-    t = e_coordinate(clamp(e, 0.0, S.es[end])); sd = d_coordinate(d); V = S.V
+    we, re = patch_weights(S.Pe, e_coordinate(clamp(e, 0.0, S.es[end])), Val(E_NODES_MAX))
+    wd, rd = d > 0 ? patch_weights(D_PATCHES, d_coordinate(d), Val(length(D_NODES))) :
+                     (ntuple(j -> j == 1 ? 1.0 : 0.0, Val(length(D_NODES))), 1:1)
+    A = S.A; lnFu = S.lnFu
     ntuple(3) do i
-        all(v -> v[1][i] == 0, V) && return 0.0
-        fu = exp(S.Pe(t, k -> log(abs(V[k][1][i])))) * sign(V[1][1][i])
-        d <= 0 && return fu
-        Fd(k) = D_PATCHES(sd, j -> V[k][j][i])
-        fu * (1 - S.Pe(t, k -> 1 - Fd(k) / V[k][1][i]))
+        S.zero[i] && return 0.0
+        lf = 0.0; deficit = 0.0                  # ln F_u and the deficit 1 - F/F_u, interpolated in e
+        for k in re
+            Fu = A[1, k, i]; l = lnFu[i, k]
+            if dA !== nothing
+                Fu += dx * dA[1, k, i]; l += dx * dlnFu[i, k]
+            end
+            lf += we[k] * l
+            if d > 0
+                Fd = 0.0
+                for j in rd
+                    Fd += wd[j] * (dA === nothing ? A[j, k, i] : A[j, k, i] + dx * dA[j, k, i])
+                end
+                deficit += we[k] * (1 - Fd / Fu)
+            end
+        end
+        S.sgn[i] * exp(lf) * (1 - deficit)
     end
 end

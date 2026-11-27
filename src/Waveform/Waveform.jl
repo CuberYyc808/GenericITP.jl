@@ -26,8 +26,9 @@ end
 """
     default_window(T::ITPTrajectory) -> (lambda_rel, WindowConfig)
 
-The source is switched on over the earliest radial period of the history: w = 1 - eps at the second apocentre, the ramp
-over 0.9 of the BL time back to the first (the Letter Figure 1 rule). For e = 0 the ramp covers the first half of the history before the ISSO crossing.
+The default turn-on: the source is switched on over the earliest radial period of the history, w = 1 - eps at the second
+apocentre, the ramp over 0.9 of the BL time back to the first (the rule of the long paper's figures, n_back = 3). For
+e = 0 (`isso_trajectory`) the ramp covers the first half of the history before the ISSO crossing.
 """
 function default_window(T::ITPTrajectory)
     A = T.info["apocentres"]
@@ -40,27 +41,74 @@ function default_window(T::ITPTrajectory)
 end
 
 """
-    itp_waveform(T; modes=[(2,2)], obs=(pi/2, 0), lambda_rel, window, source=SourceConfig(), conv=ConvolutionConfig(),
-                 spec=SpectrumConfig(), ift=IFTConfig(), segments=SegmentConfig(), s=-2, waveform=true)
+    turn_on_lambda(T::ITPTrajectory, k) -> lambda
+
+The Mino time k cycles before the reference point of the trajectory. Eccentric trajectory (`itp_trajectory`): the k-th
+apocentre before the anchor (k = 0 is the anchor, k = n_back the earliest one; linear in lambda between apocentres for a
+fractional k). Circular trajectory (`isso_trajectory`): k azimuthal turns before the ISSO crossing.
+"""
+function turn_on_lambda(T::ITPTrajectory, k)
+    A = T.info["apocentres"]
+    if isempty(A)
+        λr = T.info["lambda_ref"]; φr = source_state(T, λr).phi
+        turns(λ) = abs(φr - source_state(T, λ).phi) / 2pi
+        k <= turns(T.λpast) || error("turn-on $k turns before the ISSO crossing: the history has only $(turns(T.λpast)) turns")
+        lo, hi = T.λpast, λr
+        for _ in 1:200
+            mid = (lo + hi) / 2; turns(mid) > k ? (lo = mid) : (hi = mid)
+        end
+        return (lo + hi) / 2
+    end
+    n = length(A) - 1
+    0 <= k <= n || error("turn-on at apocentre $k before the anchor: the history has $n (n_back)")
+    i = floor(Int, k); f = k - i
+    f == 0 ? A[end-i] : (1 - f) * A[end-i] + f * A[end-i-1]
+end
+
+"""
+    itp_waveform(T; modes=[(2,2)], obs=(pi/2, 0), turn_on=nothing, ift=IFTConfig(), spec=SpectrumConfig(), ...)
 
 Waveform modes r h_lm(u)/mu of the trajectory at the observer direction obs = (theta_obs, phi_obs), default edge-on:
 H = -2 S_lm(theta_obs) e^{i m phi_obs} Z / omega^2 and h_lm = int H e^{-i omega u} domega. The result has `wf.u` (retarded time),
-`wf.hmodes[k]` (the k-th requested mode) and their sum `wf.h` = r (h_+ - i h_x)/mu; `wf.modes` keeps the spectra and diagnostics per mode.
-The source window ends (w = 1 - eps) at `lambda_rel`; the defaults are `default_window(T)`.
+`wf.hmodes[k]` (the k-th requested mode) and their sum `wf.h` = r (h_+ - i h_x)/mu; `wf.modes` keeps the spectra and
+diagnostics per mode and `wf.times` the retarded times u_start (source start), u_release (window fully on) and u_LR.
+
+Turn-on of the source, Eq. (numerics_switch_on). `turn_on = (k_start, k_full)`: the erfc window rises from eps = 1e-8 at
+`k_start` cycles before the reference point of the trajectory to 1 - eps at `k_full` cycles before it (`turn_on_lambda`:
+apocentres before the anchor for an eccentric trajectory, azimuthal turns before the ISSO crossing for a circular one);
+the trajectory must reach that far back (`n_back >= k_start`). The companion Letters use (9, 7) for eccentric and generic
+orbits (centred on the 8th apocentre before the anchor, 1%-99% rise of about one radial period) and (64, 56) for ISCO and
+ISSO plunges. `turn_on = nothing` is the default window of `default_window(T)`, over the earliest radial period of the
+history. (`lambda_rel` and `window::WindowConfig` set the window in the older form: 1 - eps at `lambda_rel`, ramp length
+from the WindowConfig.)
+
+Time grid: `wf.u` runs from u_start - 20 to u_LR + max(1000, 35/omega_I) in steps of 0.25 (omega_I the damping rate of
+the (2,2) fundamental mode); `ift = IFTConfig(u_after_LR=..., u_before_start=..., du=...)` changes it, or `u_grid` gives
+any grid. The spectra are kept, so a mode can be evaluated on another grid later: `mode_waveform(wf.modes[k].spectrum, u)`.
+Frequency sampling: `spec = SpectrumConfig(omega_max=12, omega_min=1e-6, rtol=1e-12, ...)`; source nodes, radial tables
+and time segments: `source`, `conv`, `segments`.
 """
-function itp_waveform(T::AbstractSourceTrajectory; modes=[(2, 2)], obs=(pi / 2, 0.0), s::Int=-2, lambda_rel=nothing,
+function itp_waveform(T::AbstractSourceTrajectory; modes=[(2, 2)], obs=(pi / 2, 0.0), s::Int=-2, turn_on=nothing, lambda_rel=nothing,
         window=nothing, source::SourceConfig=SourceConfig(), conv::ConvolutionConfig=ConvolutionConfig(), spec::SpectrumConfig=SpectrumConfig(),
         ift::IFTConfig=IFTConfig(), segments::SegmentConfig=SegmentConfig(),
         source_check_omegas=(0.05, 0.2, 0.5, 1.2, -0.5), waveform::Bool=true)
     conv = with(conv; theta_obs=Float64(obs[1]), phi_obs=Float64(obs[2]))
-    λd, wd = default_window(T)
-    λrel = lambda_rel === nothing ? λd : lambda_rel
-    wcfg = window === nothing ? wd : window
     λLR = T.info["lambda_LR"]
     timings = Dict{String,Float64}()
     mmax = maximum(abs(m) for (l, m) in modes)
     scfg = with(source; mmax=max(source.mmax, mmax), wband=max(source.wband, spec.omega_max))   # nodes resolve every sampled omega
-    t0 = time(); W = make_window(T, λrel, λLR, wcfg); timings["window"] = time() - t0
+    t0 = time()
+    if turn_on !== nothing
+        (lambda_rel === nothing && window === nothing) || error("give either turn_on or lambda_rel / window")
+        W = turn_on_window(T, turn_on_lambda(T, turn_on[1]), turn_on_lambda(T, turn_on[2]), λLR)
+        wcfg = (turn_on=(Float64(turn_on[1]), Float64(turn_on[2])), eps=W.eps)
+    else
+        λd, wd = default_window(T)
+        λrel = lambda_rel === nothing ? λd : lambda_rel
+        wcfg = window === nothing ? wd : window
+        W = make_window(T, λrel, λLR, wcfg)
+    end
+    timings["window"] = time() - t0
     t0 = time(); nd = source_nodes(T, W, scfg); timings["nodes"] = time() - t0
     nd1 = nothing
     if !isempty(source_check_omegas) && scfg.factor > 1

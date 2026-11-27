@@ -62,6 +62,19 @@ function make_window(T::AbstractSourceTrajectory, λrel, λLR, cfg::WindowConfig
     error("unknown window mode $(cfg.mode)")
 end
 
+"""
+    turn_on_window(T, lambda_start, lambda_full, lambda_LR; eps=1e-8) -> WindowSpec
+
+The erfc window of Eq. (numerics_switch_on) from its two ends: w = eps at `lambda_start`, where the source starts, and
+w = 1 - eps at `lambda_full`; lambda_c is their midpoint and Lambda_w = (lambda_full - lambda_start)/(2 erfcinv(2 eps)).
+"""
+function turn_on_window(T::AbstractSourceTrajectory, λstart, λfull, λLR; eps=1e-8)
+    λstart < λfull < λLR || error("turn-on: need lambda_start < lambda_full < lambda_LR")
+    z = erfinv(0.98); k = erfcinv(2eps); σ = (λfull - λstart) / (2k); λc = (λfull + λstart) / 2; tof(λ) = bl_time(T, λ)
+    WindowSpec(:end_at_release, σ, λc, λstart, λc - z * σ, λc + z * σ, λfull, λLR, tof(λLR) - tof(λfull),
+               tof(λc + z * σ) - tof(λc - z * σ), eps)
+end
+
 "Angular distance travelled on the coordinate sphere between Mino times lo < hi (composite 16-point GL)."
 function angular_distance(T::AbstractSourceTrajectory, lo, hi; npan=4)
     x, w = gausslegendre(16); acc = 0.0; a = _spin(T)

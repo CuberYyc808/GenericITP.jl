@@ -62,7 +62,7 @@ export SeparatrixFluxes, separatrix_fluxes, FluxSlice, flux_grid, FluxTable, Flu
 export gsn_fluxes, build_flux_table, write_flux_table, torus_norms
 export ISSOData, isso_data, isso_data_cached, isso_trajectory, GeodesicTrajectory, plunge_geodesic, photon_ring_radius
 # waveform
-export WindowConfig, WindowSpec, make_window, default_window, SourceConfig, source_nodes, SegmentConfig, source_segments
+export WindowConfig, WindowSpec, make_window, default_window, turn_on_window, turn_on_lambda, SourceConfig, source_nodes, SegmentConfig, source_segments
 export ConvolutionConfig, mode_amplitude, SpectrumConfig, SpectrumResult, adaptive_spectrum, IFTConfig, ModeWaveform, mode_waveform
 export ITPWaveform, itp_waveform, save_result, provenance
 

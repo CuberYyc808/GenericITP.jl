@@ -11,7 +11,8 @@ src/
 │   ├── Interface.jl       AbstractSourceTrajectory / SourceState: what the waveform needs from a trajectory
 │   ├── Numerics.jl        small numerical helpers
 │   ├── Provenance.jl      package versions and git commits of a result
-│   └── IO.jl              save_result: one HDF5 file per orbit
+│   ├── IO.jl              save_result: one HDF5 file per orbit
+│   └── Precompile.jl      two trajectories run while the package is precompiled (first call ~4 s instead of ~35 s)
 ├── Trajectory/        the trajectory of (a, e, x, mu, U_a, chi_a)
 │   ├── SeparatrixFluxes.jl  publication table of GSN fluxes (data/), nested barycentric interpolation, FluxSlice
 │   ├── LiveNorms.jl       the flux model along the trajectory (default): table fluxes, norms from torus averages
@@ -93,7 +94,7 @@ history runs back through 3 apocentres and the source is switched on over the ea
 horizon-regular azimuth vanish on the future horizon.
 
 Development: depends on local checkouts of GeneralizedSasakiNakamura.jl (0.10) and SpinWeightedSpheroidalHarmonics.jl
-(1.5) and on KerrGeodesics 0.5.2. Precompiling the package runs two trajectories (src/Precompile.jl), so that the first
+(1.5) and on KerrGeodesics 0.5.2. Precompiling the package runs two trajectories (src/Common/Precompile.jl), so that the first
 `itp_trajectory` of a session is not slowed down by compilation. `test/runtests.jl` (`Pkg.test()`) is only a load test. The full suite is in `test/full` and
 runs on the cluster in the existing Figure 1 environment, one job per set with `dev/cluster_tests.sh`, or all sets in one
 process: `JULIA_LOAD_PATH="$ENV:<path>/GenericITP.jl:@stdlib" julia --project=$ENV test/full/runtests.jl`.

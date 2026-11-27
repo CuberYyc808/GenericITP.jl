@@ -56,7 +56,7 @@ include("Waveform/Waveform.jl")
 
 include("Common/IO.jl")
 
-include("Precompile.jl")
+include("Common/Precompile.jl")
 
 # trajectory
 export AbstractSourceTrajectory, SourceState, source_state, lambda_horizon, lambda_past, constants, landmarks, apocentres, lambda_at_radius

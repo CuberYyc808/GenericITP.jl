@@ -36,6 +36,8 @@ function constants(T::ITPTrajectory, λ::Real)
 end
 "Mino times of the apocentres of the history, earliest first; for an eccentric trajectory the last one is the anchor, lambda = 0."
 apocentres(T::ITPTrajectory) = T.info["apocentres"]
+"The anchor window (Dm, dE_minus, dE_plus) of a trajectory, to pass as `window` to `itp_trajectory` for other U_a or n_back."
+anchor_window(T::ITPTrajectory) = (Dm=T.info["Dm"], dE_minus=T.info["dE_minus"], dE_plus=T.info["dE_plus"])
 
 function lambda_at_radius(T::ITPTrajectory, r)
     r <= T.rLRstate && return T.λLR + (lambda_at_radius(T.geodesic, r) - T.λKG)
@@ -128,10 +130,18 @@ end
 """
     itp_trajectory(a, e, x, mu, U_a, chi_a; n_back=3, window=nothing)
 
-ITP trajectory of the six parameters (Sec. II D). The backward leg runs through `n_back` earlier apocentres (the history
-before the last apocentre). `window` is the anchor window (`read_window(file)` or a NamedTuple (Dm, dE_minus, dE_plus));
-`nothing` bisects it (`anchor_window`). The fluxes come from the publication table and the norms of the radiation
-profile are evaluated along the trajectory (`LiveFlux`); nothing is built beforehand.
+ITP trajectory of the six parameters (Sec. II D): spin a, eccentricity e and inclination x = cos(I) of the separatrix
+orbit the inspiral approaches, mass ratio mu, and the two phases of the last radial cycle, U_a in (0, 1) and the polar
+phase chi_a at the last apocentre (the anchor, lambda = 0).
+
+  n_back   number of apocentres before the anchor that the backward integration runs through (the length of the history).
+  window   the anchor window (Dm, dE_minus, dE_plus) of Algorithm 1, which U_a refers to. `nothing` searches it
+           (`anchor_window`, most of the run time). It depends on (a, e, x, mu, chi_a) only: for other U_a or n_back pass
+           the one of an earlier trajectory, `window=anchor_window(T)`.
+
+The fluxes come from the publication table and the norms of the radiation profile are evaluated along the trajectory
+(`LiveFlux`); nothing is built beforehand. `T.info` holds the anchor window, the apocentres, the light-ring values, the
+separatrix crossing and the run times (`seconds_window`, `seconds_legs`).
 
 Internal: the keyword `flux` replaces the flux model, for the regression tests against the production code (a `FluxTable`
 of the separatrix point (a, e, x), which also fixes the separatrix constants) and for the grid model `flux_grid(a, x)`.
@@ -142,11 +152,12 @@ function itp_trajectory(a, e, x, mu, U_a, chi_a; n_back::Integer=3, window=nothi
     _, ru = separatrix_energy(a, Ls, Qs, ps / (1 + e), Es)
     rLR = photon_ring_radius(a, Ls, Qs)
     M = ITPModel(a, Float64(mu), flux, flux.equatorial, ru, rLR, (rLR + ru) / 2, horizons(a)[1], Es, Ls, Qs)
-    w = window === nothing ? anchor_window(M, chi_a) : window
+    t0 = time(); w = window === nothing ? anchor_window(M, chi_a) : window; tw = time() - t0
     dEa = anchor_offset(w, U_a)
-    T = trajectory_from_apocentre(M, anchor_state(M, dEa, chi_a); n_back=n_back)
+    t0 = time(); T = trajectory_from_apocentre(M, anchor_state(M, dEa, chi_a); n_back=n_back)
     merge!(T.info, Dict{String,Any}("e" => e, "x" => x, "U_a" => U_a, "chi_a" => chi_a, "p_s" => ps,
-        "Dm" => w.Dm, "dE_minus" => w.dE_minus, "dE_plus" => w.dE_plus, "dE_a" => dEa))
+        "Dm" => w.Dm, "dE_minus" => w.dE_minus, "dE_plus" => w.dE_plus, "dE_a" => dEa,
+        "seconds_window" => tw, "seconds_legs" => time() - t0))
     T.info["crossing"] = crossing(T)
     flux isa LiveFlux && (T.info["norm_nodes"] = count(!isnan, view(flux.nodes, 1, :, :)); T.info["torus_averages"] = flux.evaluations)
     T

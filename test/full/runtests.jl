@@ -2,7 +2,7 @@
 # julia test/full/sets/<name>.jl). Here they run one after the other.
 using Test
 
-const SETS = ["publication_table", "a0_symmetry", "kerr_potentials", "trajectory_ecc", "trajectory_gen", "window_ecc",
+const SETS = ["publication_table", "live_flux", "a0_symmetry", "kerr_potentials", "trajectory_ecc", "trajectory_gen", "window_ecc",
               "window_gen", "waveform_amplitudes"]
 
 @testset "GenericITP" begin

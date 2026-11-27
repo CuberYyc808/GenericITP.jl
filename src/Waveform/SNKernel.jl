@@ -90,7 +90,7 @@ _bigphi(omega, m, xs, phiH) = 2 * (omega * xs - m * phiH)
     (Y * E, Yp * E, X * cis(omega * xs - m * pH) / (2 * sqrt(r^2 + a^2)))
 end
 
-"Piecewise Chebyshev table of the radial triple in r*: interval q is [lo + (q-1)L, lo + qL], n[q] = 0 when it holds no node."
+"Piecewise Chebyshev table of the radial triple in r*: interval q is [lo + (q-1)L, lo + qL] (lo a multiple of L), n[q] = 0 when it holds no node."
 struct _YTab
     lo::Float64; L::Float64
     off::Vector{Int}; n::Vector{Int}
@@ -100,6 +100,7 @@ end
 
 function _y_table(yr, a, nd::SourceNodes, omega, m, cfg::ConvolutionConfig)
     lo, hi = extrema(nd.rstar); L = cfg.Lint
+    lo = L * floor(lo / L)                        # intervals on a fixed grid in r*: the same table for every node set
     nint = max(1, ceil(Int, (hi - lo) / L))
     used = falses(nint)
     for x in nd.rstar; used[clamp(floor(Int, (x - lo) / L) + 1, 1, nint)] = true; end
@@ -149,13 +150,14 @@ function _swsh_table(sw, s, m, c, th_lo, th_hi, cfg::ConvolutionConfig)
     # separation constant of this SWSH normalisation, from one direct S'' (well inside the range, away from zeros of S)
     tf = th_lo + 0.37 * (th_hi - th_lo); S0f, S1f = SWSH.value_and_theta_derivative(sw, tf); S2f = _c(sw(tf, 0.0; theta_derivative=2))
     A = real(-(S2f + cot(tf) * S1f) / S0f - _ang_pot(s, m, c, 0.0, tf))
-    n = cfg.ntheta
+    n = cfg.ntheta; tprev = Inf
     while true
         xs = cheb_points(n, th_lo, th_hi); S0, S1 = SWSH.value_and_theta_derivative(sw, xs)
         f = [(_c(S0[j]), _c(S1[j]), _c(-cot(xs[j]) * S1[j] - _ang_pot(s, m, c, A, xs[j]) * S0[j])) for j in 1:n]
-        cc = Vector{C3}(undef, n); _cheb3_coeffs!(cc, 0, f)
-        (_tailrel(cc, 0, n, _max3(f)) <= cfg.stab_tol || n >= 96) && return _STab(th_lo, th_hi, n, cc)
-        n = ceil(Int, 1.5n)
+        cc = Vector{C3}(undef, n); _cheb3_coeffs!(cc, 0, f); tl = _tailrel(cc, 0, n, _max3(f))
+        # converged, or the tail has reached the scatter of the SWSH values (more points only make each node dearer)
+        (tl <= cfg.stab_tol || tl > 0.3tprev || n >= 96) && return _STab(th_lo, th_hi, n, cc)
+        n = ceil(Int, 1.5n); tprev = tl
     end
 end
 @inline _swsh_eval(tb::_STab, th) = tb.n == 1 ? @inbounds(tb.c[1]) : _cheb3_eval(tb.c, 0, tb.n, (2th - tb.a0 - tb.b0) / (tb.b0 - tb.a0))
@@ -213,7 +215,27 @@ the H of every segment is returned as well (`Hc`, same radial solve and node pas
 """
 function mode_amplitude(nd::SourceNodes, s::Int, l::Int, m::Int, omega::Float64; cfg::ConvolutionConfig=ConvolutionConfig(),
         seg::Union{Nothing,SourceSegments}=nothing)
-    ms = mode_setup(nd, s, l, m, omega; cfg=cfg)
+    mode_amplitude(mode_setup(nd, s, l, m, omega; cfg=cfg), nd, seg, cfg)
+end
+
+"""
+    blended_amplitude(nd1, seg1, nd2, seg2, f, s, l, m, omega; cfg)
+
+(1 - f) A(nd1) + f A(nd2) from one radial solve (the tables of nd2, the finer set, which cover the nodes of nd1): the
+amplitude where the frequency passes from one node set to the next (`coarse_nodes`). Each set gives an H that is smooth in
+omega, the two differ at the level of their noise, and the C-infinity weight f keeps H smooth across the change.
+"""
+function blended_amplitude(nd1::SourceNodes, seg1, nd2::SourceNodes, seg2, f, s::Int, l::Int, m::Int, omega::Float64;
+        cfg::ConvolutionConfig=ConvolutionConfig())
+    ms = mode_setup(nd2, s, l, m, omega; cfg=cfg)
+    A = mode_amplitude(ms, nd1, seg1, cfg); B = mode_amplitude(ms, nd2, seg2, cfg)
+    mix(x, y) = (1 - f) * x + f * y
+    ModeAmplitude(omega, mix(A.I, B.I), mix(A.Z, B.Z), mix(A.H, B.H), A.Bsn, A.Sobs, max(A.noise, B.noise), mix(A.absum, B.absum),
+                  mix.(A.Hc, B.Hc), max.(A.noisec, B.noisec))
+end
+
+function mode_amplitude(ms::ModeSetup, nd::SourceNodes, seg, cfg::ConvolutionConfig)
+    omega = ms.omega; m = ms.m
     K = seg === nothing ? 0 : ncomponents(seg)
     # function barrier: cfg.yopts is an abstract NamedTuple, so the type of ms is not inferred here
     sr, si, absum, kr, ki, kab = _node_pass(ms, nd, omega, m, seg, K)

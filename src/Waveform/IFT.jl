@@ -1,5 +1,6 @@
 # Time domain: r h(u) = int domega H(omega) e^{-i omega u} from the panel representation of the spectrum (oscillatory-kernel
-# Gauss-Legendre on each panel, Planck taper on [0.75 W, W], power-law completion below omega_min). No FFT.
+# Gauss-Legendre on each panel, Planck taper on [0.75 W, W], power-law completion below omega_min). No FFT: the sum over the
+# quadrature nodes is direct, on a uniform grid with the phase factors advanced by recurrence (`transform`).
 
 Base.@kwdef struct IFTConfig
     u_before_start::Float64 = 20.0      # grid starts at u_start - this

@@ -38,7 +38,11 @@ end
 function source_segments(nd::SourceNodes, u_LR::Float64, cfg::SegmentConfig=SegmentConfig())
     us = minimum(nd.u); blast = u_LR - cfg.last_before_LR; span = blast - us
     ne = (isfinite(cfg.length) && span > cfg.length) ? ceil(Int, span / cfg.length) : 0
-    bounds = ne == 0 ? Float64[] : [us + j * span / ne for j in 1:ne]
+    source_segments(nd, ne == 0 ? Float64[] : [us + j * span / ne for j in 1:ne], cfg)
+end
+
+"The partition with these boundaries on the nodes nd (the same components on every node set of a waveform)."
+function source_segments(nd::SourceNodes, bounds::Vector{Float64}, cfg::SegmentConfig=SegmentConfig())
     K = length(bounds) + 1; N = length(nd.u)
     off = zeros(Int, N + 1); comp = Int[]; fac = Float64[]
     for i in 1:N

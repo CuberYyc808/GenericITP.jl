@@ -70,7 +70,13 @@ nodes per trajectory, 1e-5 from the exact averages. k_R is switched on smoothly 
 to 0.9), most of it the search for the anchor window: about a dozen trial integrations, placed by the whirl time of the
 earlier ones (`anchor_window`); up to ~10 s for retrograde orbits at e = 0.9. Another U_a or n_back with the same
 window: under a second. The first trajectory of a session adds ~4 s of compilation (mostly the plunge geodesic of
-KerrGeodesics), the first `isso_trajectory` ~10 s. A waveform mode: about a minute.
+KerrGeodesics), the first `isso_trajectory` ~10 s. A waveform mode: about half a minute (the fiducial (2,2) and (3,3)
+modes 30-35 s, the equatorial (2,2) 18 s on one Skylake core of the Cluster; about twice as fast as the previous
+version, the same frequencies). Of that, the frequency sampling is nearly all (2000-2400 frequencies, each a GSN radial
+solve, radial and angular tables and a sum over the source nodes); the transform to the time domain takes ~1 s.
+Frequencies below wband/4 are summed on coarser node sets (`coarse_nodes`, `SourceConfig(levels=4)`); this changes h at
+~1e-10 of its peak near the merger, the size of the differences between two equally fine node layouts, and leaves the late
+tail unchanged (2e-14). `SourceConfig(levels=0)` takes one node set for all frequencies, as the earlier versions did.
 
 **Limits.**
 * Below e ~ 0.025 the anchor start fails (the anchor apocentre merges with the unstable orbit); use `isso_trajectory`.

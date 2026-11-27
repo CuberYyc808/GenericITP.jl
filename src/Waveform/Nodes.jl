@@ -13,6 +13,7 @@ Base.@kwdef struct SourceConfig
     ntab::Int = 4000
     factor::Int = 2
     mmax::Int = 2                   # largest |m| the nodes must resolve
+    levels::Int = 4                 # coarser node sets laid out for wband/2, ..., wband/2^levels; the set of band b serves |omega| <= b/2
 end
 
 struct SourceNodes
@@ -78,6 +79,19 @@ function source_nodes(T::AbstractSourceTrajectory, W::WindowSpec, cfg::SourceCon
     end
     o = sortperm(λn)
     nodes_at(T, W, λn[o], wn[o], reg[o], cfg; dpsidv=dpsidv, bulk_edges=edges, horizon_panels=ns, threaded=threaded)
+end
+
+"""
+    coarse_nodes(T, W, cfg) -> [(band, nodes), ...], coarsest first
+
+Node sets for the lower frequencies: the panels of `source_nodes` laid out for wband/2, wband/4, ... (`cfg.levels` sets).
+The set of band b serves |omega| <= b/2, so its panels hold at most half the phase they are built for: the quadrature error
+at those frequencies stays below that of the full set at omega = wband. The node pass of a frequency costs in proportion to
+the number of nodes, and the sampler spends most of its frequencies at |omega| < wband/4.
+"""
+function coarse_nodes(T::AbstractSourceTrajectory, W::WindowSpec, cfg::SourceConfig=SourceConfig())
+    bands = [cfg.wband / 2^k for k in cfg.levels:-1:1]
+    [(b, source_nodes(T, W, with(cfg; wband=b))) for b in bands]
 end
 
 "Node data at given Mino times with given quadrature weights (the window is multiplied in here)."

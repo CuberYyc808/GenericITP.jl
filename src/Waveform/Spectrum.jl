@@ -174,13 +174,36 @@ function quad_nodes(ps::Vector{Panel}, umin, umax, Wtap)
     (ws, wq, G, ts)
 end
 
-"h(u) = sum_k wq_k G_k e^{-i omega_k (u - tau_k)} (oscillatory kernel kept exactly)."
+"""
+    transform(nodes, u)
+
+h(u) = sum_k wq_k G_k e^{-i omega_k (u - tau_k)} (oscillatory kernel kept exactly). On a uniform grid u_j = u_1 + (j-1) du
+the phase factor of node k is advanced by multiplying with e^{-i omega_k du} and recomputed from cis every 256 points, so
+the rounding of the recurrence (~256 eps) stays below that of the phase argument itself (eps |omega (u - tau)|); four
+nodes are advanced together (independent multiplications). Other grids: the direct sum.
+"""
 function transform(nodes, u::AbstractVector{Float64})
-    ws, wq, G, ts = nodes; out = zeros(ComplexF64, length(u))
-    Threads.@threads for j in eachindex(u)
-        acc = 0.0im
-        @inbounds for k in eachindex(ws); acc += wq[k] * G[k] * cis(-ws[k] * (u[j] - ts[k])); end
-        out[j] = acc
+    ws, wq, G, ts = nodes; n = length(u); out = zeros(ComplexF64, n)
+    du = n > 1 ? (u[end] - u[1]) / (n - 1) : 0.0
+    if n < 3 || any(j -> abs(u[j] - u[1] - (j - 1) * du) > 1e-12 * max(1.0, abs(u[j])), 1:n)
+        @inbounds for j in 1:n, k in eachindex(ws)
+            out[j] += wq[k] * G[k] * cis(-ws[k] * (u[j] - ts[k]))
+        end
+        return out
+    end
+    B = 256; nk = length(ws)
+    c(k) = k <= nk ? wq[k] * G[k] : 0.0im
+    ph(k, j) = k <= nk ? cis(-ws[k] * (u[j] - ts[k])) : 0.0im
+    st(k) = k <= nk ? cis(-ws[k] * du) : 0.0im
+    @inbounds for k in 1:4:nk
+        c1, c2, c3, c4 = c(k), c(k + 1), c(k + 2), c(k + 3); r1, r2, r3, r4 = st(k), st(k + 1), st(k + 2), st(k + 3)
+        for j0 in 1:B:n
+            z1 = c1 * ph(k, j0); z2 = c2 * ph(k + 1, j0); z3 = c3 * ph(k + 2, j0); z4 = c4 * ph(k + 3, j0)
+            for j in j0:min(j0 + B - 1, n)
+                out[j] += (z1 + z2) + (z3 + z4)
+                z1 *= r1; z2 *= r2; z3 *= r3; z4 *= r4
+            end
+        end
     end
     out
 end
@@ -288,15 +311,26 @@ Batch evaluator for mode (s, l, m) on source nodes, threaded over frequencies. I
 `conv.fallback_yopts`, which is `nothing`: GSN ISEM only), a frequency whose default GSN solve throws or gives a non-finite
 H is retried once with those Y_radial keywords (e.g. the Riccati ODE route, ~20 s) and the retry is written to `log`.
 A frequency that still fails is returned as a FrequencyFailure (successes are kept). With `segments` the H of every source
-segment is returned too (ModeAmplitude.Hc).
+segment is returned too (ModeAmplitude.Hc). `coarse` = [(band, nodes, segments), ...], coarsest first (`coarse_nodes`): a
+frequency with |omega| <= band/2 is summed on the first such set instead of `nd`; between 0.8 band/2 and band/2 it passes
+smoothly to the next finer set (`blended_amplitude`), so that H stays smooth in omega where the node set changes (a jump
+at the noise of H, ~1e-12 of its peak, would ring into the late-time tail).
 """
 function mode_evaluator(nd::SourceNodes, s, l, m; conv::ConvolutionConfig=ConvolutionConfig(),
         fallback_yopts::Union{Nothing,NamedTuple}=conv.fallback_yopts, log::Vector{String}=String[],
-        segments::Union{Nothing,SourceSegments}=nothing)
+        segments::Union{Nothing,SourceSegments}=nothing, coarse=())
     lk = ReentrantLock()
+    function amplitude(w, cfg)
+        k = findfirst(c -> abs(w) <= c[1] / 2, coarse)
+        k === nothing && return mode_amplitude(nd, s, l, m, w; cfg=cfg, seg=segments)
+        f = smoothstep((abs(w) / (coarse[k][1] / 2) - 0.8) / 0.2)
+        f == 0 && return mode_amplitude(coarse[k][2], s, l, m, w; cfg=cfg, seg=coarse[k][3])
+        nd2, sg2 = k < length(coarse) ? (coarse[k+1][2], coarse[k+1][3]) : (nd, segments)
+        blended_amplitude(coarse[k][2], coarse[k][3], nd2, sg2, f, s, l, m, w; cfg=cfg)
+    end
     function attempt(w, cfg)
         try
-            A = mode_amplitude(nd, s, l, m, w; cfg=cfg, seg=segments)
+            A = amplitude(w, cfg)
             isfinite(A.H) ? A : FrequencyFailure(w, "non-finite H")
         catch err
             err isa InterruptException && rethrow()

@@ -20,7 +20,9 @@ run("waveform") && @testset "full waveform, eccentric" begin
                        window=read_window(joinpath(INPUTS, "anchor", "reference_ecc_eta1e-05_U0.5.toml")))
     λrel, w = default_window(T)
     λLR = T.info["lambda_LR"]
-    t0 = time(); R = itp_waveform(T; lambda_rel=λrel, window=w, obs=(1.1, 0.0)); t1 = time() - t0   # obs: the GenericPlunge default
+    # one node set for all frequencies, as in production (levels = 0; the coarse sets of the default change H at its noise,
+    # ~1e-12 of the peak, and then the sampler picks other frequencies)
+    t0 = time(); R = itp_waveform(T; lambda_rel=λrel, window=w, obs=(1.1, 0.0), source=SourceConfig(levels=0)); t1 = time() - t0   # obs: the GenericPlunge default
     po = GP.PlungeOrbit(P.T, :anchor, λrel, λLR, T.info["r_LR"], nothing, Dict{String,Any}())
     gw = GP.WindowConfig(extension_angle=nothing, extension_t=w.extension_t, past_margin=0.0)
     # GenericPlunge with the Letter Figure 1 "fid" settings = the GenericITP defaults

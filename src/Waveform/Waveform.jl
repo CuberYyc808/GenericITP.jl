@@ -86,7 +86,8 @@ Time grid: `wf.u` runs from u_start - 20 to u_LR + max(1000, 35/omega_I) in step
 the (2,2) fundamental mode); `ift = IFTConfig(u_after_LR=..., u_before_start=..., du=...)` changes it, or `u_grid` gives
 any grid. The spectra are kept, so a mode can be evaluated on another grid later: `mode_waveform(wf.modes[k].spectrum, u)`.
 Frequency sampling: `spec = SpectrumConfig(omega_max=12, omega_min=1e-6, rtol=1e-12, ...)`; source nodes, radial tables
-and time segments: `source`, `conv`, `segments`.
+and time segments: `source`, `conv`, `segments` (`source = SourceConfig(levels=0)`: one node set for all frequencies, as in
+the earlier versions; the default sums the lower frequencies on coarser sets, `coarse_nodes`).
 """
 function itp_waveform(T::AbstractSourceTrajectory; modes=[(2, 2)], obs=(pi / 2, 0.0), s::Int=-2, turn_on=nothing, lambda_rel=nothing,
         window=nothing, source::SourceConfig=SourceConfig(), conv::ConvolutionConfig=ConvolutionConfig(), spec::SpectrumConfig=SpectrumConfig(),
@@ -117,6 +118,9 @@ function itp_waveform(T::AbstractSourceTrajectory; modes=[(2, 2)], obs=(pi / 2, 
     us = source_state(T, W.start).u; urel = source_state(T, W.lambda_rel).u; uLR = source_state(T, W.lambda_LR).u
     u = time_grid(ift, us, uLR; a=T.a)
     t0 = time(); sg = source_segments(nd, uLR, segments); timings["segments"] = time() - t0
+    t0 = time(); sgk = ncomponents(sg) > 1 ? sg : nothing
+    coarse = [(b, ndb, sgk === nothing ? nothing : source_segments(ndb, sg.bounds, segments)) for (b, ndb) in coarse_nodes(T, W, scfg)]
+    timings["nodes_coarse"] = time() - t0
     times = (u_start=us, u_release=urel, u_LR=uLR, lambda_start=W.start, lambda_release=W.lambda_rel, lambda_LR=W.lambda_LR,
              lambda_H=lambda_horizon(T))
     results = ModeResult[]
@@ -130,8 +134,7 @@ function itp_waveform(T::AbstractSourceTrajectory; modes=[(2, 2)], obs=(pi / 2, 
         end
         t0 = time()
         evlog = String[]; u_lo = max(us, urel + ift.check_after_release, uLR - ift.check_before_LR)
-        sgk = ncomponents(sg) > 1 ? sg : nothing
-        R = adaptive_spectrum(mode_evaluator(nd, s, l, m; conv=conv, log=evlog, segments=sgk), us, uLR + 300, u_lo,
+        R = adaptive_spectrum(mode_evaluator(nd, s, l, m; conv=conv, log=evlog, segments=sgk, coarse=coarse), us, uLR + 300, u_lo,
                               max(maximum(u), u_lo + 100.0); cfg=spec, s=s, l=l, m=m, segments=sgk)
         append!(R.log, evlog)
         timings["spectrum_$(l)_$(m)"] = time() - t0

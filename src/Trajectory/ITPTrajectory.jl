@@ -151,6 +151,10 @@ function itp_trajectory(a, e, x, mu, U_a, chi_a; n_back::Integer=3, window=nothi
     Es, Ls, Qs, ps = separatrix_constants(flux, a, e, x)
     _, ru = separatrix_energy(a, Ls, Qs, ps / (1 + e), Es)
     rLR = photon_ring_radius(a, Ls, Qs)
+    # Eq. (24) divides by R_L = -2r (2aE + Lz (r - 2)), which vanishes at r_0 = 2 - 2aE/Lz: on retrograde orbits of small
+    # |x| this radius lies on the trajectory (outside the light ring) and the model has no Lz' there
+    r0 = 2 - 2a * Es / Ls
+    (Ls < 0 && r0 > rLR) && error("near-polar retrograde orbit: dR/dLz vanishes at r = $(round(r0; digits=3)) > r_LR = $(round(rLR; digits=3)), where the mass-shell equation for Lz' (Eq. 24) is singular; not covered by the model")
     M = ITPModel(a, Float64(mu), flux, flux.equatorial, ru, rLR, (rLR + ru) / 2, horizons(a)[1], Es, Ls, Qs)
     t0 = time(); w = window === nothing ? anchor_window(M, chi_a) : window; tw = time() - t0
     dEa = anchor_offset(w, U_a)

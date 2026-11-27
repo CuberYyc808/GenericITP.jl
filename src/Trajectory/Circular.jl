@@ -13,8 +13,14 @@ struct ISSOData
     flux_modes::Int; flux_seconds::Float64
 end
 
-"ISSO constants and GSN fluxes (minutes of GSN time; see `isso_data_cached`)."
-function isso_data(a, x; flux_tol=1e-8, lmax=30)
+"""
+    isso_data(a, x; flux_tol=1e-8, lmax=:auto)
+
+ISSO constants and GSN fluxes (a minute of GSN time; see `isso_data_cached`). `lmax = :auto` lets GSN choose the cap of
+the l sum and raise it while modes above the tolerance remain (a fixed lmax = 30, the earlier default, truncates the sum
+for the prograde ISCO of a = 0.9, where the orbit is fast).
+"""
+function isso_data(a, x; flux_tol=1e-8, lmax=:auto)
     rI = KG.kerr_geo_isso(a, x); c = KG.kerr_geo_constants_of_motion(a, rI, 0.0, x); E, L, Q = c["E"], c["Lz"], c["Q"]
     t0 = time(); F = GSN.Teukolsky_pointparticle_flux(a, rI, 0.0, x; tol=flux_tol, lmax=lmax); tf = time() - t0
     Ed = F.infinity_energy_flux + F.horizon_energy_flux; Ld = F.infinity_angular_momentum_flux + F.horizon_angular_momentum_flux
@@ -30,9 +36,9 @@ end
 default_cache_dir() = get(ENV, "GENERICITP_CACHE", get(ENV, "GENERICPLUNGE_CACHE",
     joinpath(first(DEPOT_PATH), "scratchspaces", "e95f11ac-c991-4818-89b7-1e4f705f48c4", "isso")))
 
-"`isso_data` cached as TOML in `cache_dir` (the file names of GenericPlunge.jl, so existing caches are reused)."
-function isso_data_cached(a, x; cache_dir=default_cache_dir(), flux_tol=1e-8, lmax=30)
-    f = joinpath(cache_dir, @sprintf("isso_a%.6f_x%+.6f_tol%.0e_l%d.toml", a, x, flux_tol, lmax))
+"`isso_data` cached as TOML in `cache_dir` (the file names of GenericPlunge.jl for a fixed lmax, so existing caches are reused)."
+function isso_data_cached(a, x; cache_dir=default_cache_dir(), flux_tol=1e-8, lmax=:auto)
+    f = joinpath(cache_dir, @sprintf("isso_a%.6f_x%+.6f_tol%.0e_l%s.toml", a, x, flux_tol, lmax === :auto ? "auto" : string(lmax)))
     if isfile(f)
         d = TOML.parsefile(f)
         return ISSOData((d[string(k)] for k in fieldnames(ISSOData))...)
@@ -76,6 +82,48 @@ function rhs!(du, y, M::CircularModel, λ)
     du[6] = dE; du[7] = dL; du[8] = dQ
     nothing
 end
+
+# The history in deviation variables: the integrator carries (E, Lz, Q) - (E_I, Lz_I, Q_I), and u_r' = R_r/2 is evaluated as
+# the Taylor series of R_r(r; E_I, Lz_I, Q_I) about r_I (exact: R_r is a cubic; its first two coefficients vanish at the
+# ISSO and are taken in BigFloat) plus the exact differences in (E, Lz, Q). In absolute variables R_r is a cancellation of
+# O(r^3) terms, and the rounding of E and Lz (1e-16 of ~1) times dR_r/dE ~ 1e3-5e3 is a noise of 1e-15-1e-13 in u_r' that
+# sets the step size of the integrator (6e4 steps per run for the retrograde ISCO of a = 0.9, 2e3 for the prograde one).
+# The equations are the same; only the rounding changes, and it becomes far smaller.
+struct CircularDeviation
+    M::CircularModel
+    C0::NTuple{3,Float64}                       # (E_I, Lz_I, Q_I)
+    c::NTuple{4,Float64}                        # R_r(r_I + s; C0) = c1 + s (c2 + s (c3 + s c4))
+end
+function CircularDeviation(M::CircularModel, I::ISSOData)
+    a = M.a; E, L, Q, r = I.E, I.L, M.equatorial ? 0.0 : I.Q, I.rI
+    c1 = Float64(Rr(big(a), big(E), big(L), big(Q), big(r))); c2 = Float64(Rrr(big(a), big(E), big(L), big(Q), big(r)))
+    CircularDeviation(M, (E, L, Q), (c1, c2, 12(E^2 - 1) * r + 6, 4(E^2 - 1)))
+end
+
+"R_r at r for the constants C0 + (e, l, q)."
+function _Rr_dev(D::CircularDeviation, r, e, l, q)
+    a = D.M.a; E, L, _ = D.C0; c1, c2, c3, c4 = D.c; s = r - D.M.rI
+    p = e * (2E + e); B0 = L - a * E; b = l - a * e
+    (c1 + s * (c2 + s * (c3 + s * c4))) + 4p * r^3 + 2(a^2 * p - l * (2L + l) - q) * r + 2(b * (2B0 + b) + q)
+end
+
+function rhs!(du, y, D::CircularDeviation, λ)
+    M = D.M; a = M.a; r, ur, χ = y[1], y[2], y[3]
+    E = D.C0[1] + y[6]; L = D.C0[2] + y[7]; Q = D.C0[3] + y[8]
+    A, bzp, bzm = polar_amplitude(a, E, L, Q); sχ = sin(χ)
+    Tt, Tp = dt_dphi(a, E, L, Q, r, 1 - (A * sχ)^2)
+    dE, dL, dQ = constant_rates(M, r, E, L, Q)
+    du[1] = ur; du[2] = _Rr_dev(D, r, y[6], y[7], y[8]) / 2; du[3] = sqrt(max(bzp - bzm * sχ^2, 0.0)); du[4] = Tt; du[5] = Tp
+    du[6] = dE; du[7] = dL; du[8] = dQ
+    nothing
+end
+
+"A dense solution in deviation variables, called like the solution in absolute ones."
+struct ShiftedSolution{S}
+    sol::S
+    C0::NTuple{3,Float64}
+end
+(S::ShiftedSolution)(λ) = (y = S.sol(λ); y[6] += S.C0[1]; y[7] += S.C0[2]; y[8] += S.C0[3]; y)
 
 "Start on the adiabatic branch at Ori-Thorne time L0, on the mass shell: R = u_r^2 and R_r = 0 at fixed (E0, Q0)."
 function circular_start(I::ISSOData, M::CircularModel; L0=-60.0)
@@ -121,15 +169,20 @@ function add_epicycle!(y, M::CircularModel, A, phase)
     y
 end
 
-function circular_run(M, λ0, y0, rI=M.rI)
+# M: a CircularDeviation (the constant-rate model; the state carries deviations from its C0) or an ITPModel (absolute)
+function circular_run(M, λ0, y0, rI)
+    C0 = M isa CircularDeviation ? M.C0 : (0.0, 0.0, 0.0); P = M isa CircularDeviation ? M.M : M
     crossings = Float64[]; apocentres = Float64[]; λtaper = Ref(NaN)
-    apocentre!(i) = Rr(M.a, i.u[6], i.u[7], i.u[8], i.u[1]) < 0 && push!(apocentres, i.t)
-    callbacks = DE.CallbackSet(_cb((u, t, i) -> u[1] - M.rLR, nothing, DE.terminate!),
+    apocentre!(i) = Rr(P.a, i.u[6] + C0[1], i.u[7] + C0[2], i.u[8] + C0[3], i.u[1]) < 0 && push!(apocentres, i.t)
+    callbacks = DE.CallbackSet(_cb((u, t, i) -> u[1] - P.rLR, nothing, DE.terminate!),
                                _cb((u, t, i) -> u[1] - rI, nothing, i -> push!(crossings, i.t)),
-                               _cb((u, t, i) -> u[1] - M.rf, nothing, i -> (λtaper[] = i.t)),
+                               _cb((u, t, i) -> u[1] - P.rf, nothing, i -> (λtaper[] = i.t)),
                                _cb((u, t, i) -> u[2], nothing, apocentre!))
-    sol = DE.solve(DE.ODEProblem(rhs!, copy(y0), (λ0, λ0 + 100abs(λ0)), M), DE.Vern9(); SOLVER..., callback=callbacks, dense=true)
-    (sol=sol, crossings=crossings, apocentres=apocentres, λtaper=λtaper[])
+    z0 = copy(y0); z0[6] -= C0[1]; z0[7] -= C0[2]; z0[8] -= C0[3]
+    sol = DE.solve(DE.ODEProblem(rhs!, z0, (λ0, λ0 + 100abs(λ0)), M), DE.Vern9(); SOLVER..., callback=callbacks, dense=true)
+    yL = sol.u[end] .+ [0, 0, 0, 0, 0, C0[1], C0[2], C0[3]]
+    (sol=M isa CircularDeviation ? ShiftedSolution(sol, C0) : sol, crossings=crossings, apocentres=apocentres, λtaper=λtaper[],
+     λL=sol.t[end], yL=yL)
 end
 
 "Osculating eccentricity of the constants at Mino time λ (0 if the osculating orbit is not bound)."
@@ -173,13 +226,14 @@ function isso_trajectory(a, x, mu, chi_a; e=0.0, phase=0.0, isso::ISSOData=isso_
     st = circular_start(I, C; L0=L0); y0 = copy(st.y0)
     A = e * st.y0[1]                                # epicycle amplitude: eccentricity e of the start state
     e > 0 && (y0 = add_epicycle!(y0, C, A, phase))
-    R = circular_run(M, st.λ0, y0, I.rI)
+    Mrun = flux === nothing ? CircularDeviation(C, I) : M
+    R = circular_run(Mrun, st.λ0, y0, I.rI)
     for _ in 1:6                                    # r(lambda) and the constants do not depend on chi (e = 0): shift chi0
         d = mod(R.sol(R.crossings[end])[3] - chi_a + pi, 2pi) - pi
         abs(d) < 1e-9 && break
-        y0[3] -= d; R = circular_run(M, st.λ0, y0, I.rI)
+        y0[3] -= d; R = circular_run(Mrun, st.λ0, y0, I.rI)
     end
-    λI = R.crossings[end]; yL = R.sol.u[end]; λL = R.sol.t[end]
+    λI = R.crossings[end]; yL = R.yL; λL = R.λL
     H = handover(a, yL, eq)
     info = Dict{String,Any}("kind" => "circular", "a" => a, "e" => e, "e_last_apocentre" => last_apocentre_e(M, R),
         "epicycle_amplitude" => A, "phase" => phase, "x" => x, "mu" => mu, "chi_a" => chi_a, "L0" => L0,

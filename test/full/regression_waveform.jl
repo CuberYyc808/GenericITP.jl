@@ -53,20 +53,26 @@ run("isso") && @testset "ISSO trajectory" begin
     P = anchor_trajectory("isso"; eta=1e-5, n_back=3, inputs=INPUTS)
     # the ISSO constants and GSN fluxes of the production run (its cache): a fresh GSN run differs in the last digits
     # (1e-14), which the 213 turns of the inspiral carry to 1e-7 in t_LR
-    I = isso_data_cached(0.9, 0.5; cache_dir=ENV["GENERICPLUNGE_CACHE"])
+    I = isso_data_cached(0.9, 0.5; cache_dir=ENV["GENERICPLUNGE_CACHE"], lmax=30)     # the production run's l cap
     T = isso_trajectory(0.9, 0.5, 1e-5, pi / 2; isso=I)
     @printf("isso: t_LR %.12f vs %.12f, phi_LR %.12f vs %.12f, lambda_ref %.10f vs %.10f, %.1f turns before the ISSO crossing\n",
             T.info["t_LR_raw"], P.params["t_LR_raw"], T.info["phi_LR_raw"], P.params["phi_LR_raw"], T.info["lambda_ref"],
             P.lambda_ref, T.info["turns_before_ref"])
-    @test abs(T.info["t_LR_raw"] - P.params["t_LR_raw"]) < 1e-8
-    @test abs(T.info["phi_LR_raw"] - P.params["phi_LR_raw"]) < 1e-8
-    @test T.info["lambda_ref"] ≈ P.lambda_ref rtol = 1e-12
-    for λ in range(T.λpast * 0.999, lambda_horizon(T) - 1e-3; length=41)
+    # GenericITP integrates the history in deviation variables (Circular.jl): the same equations with far less rounding.
+    # The production run (absolute variables) carries the rounding of E, Lz through R_r, a scatter of ~1e-8 in t_LR and the
+    # source states at the ISSO (its t_LR moved by 4e-8 between chi_a = 1 and 2 at x = 1, where chi_a cannot matter); the
+    # tolerances are that floor.
+    @test abs(T.info["t_LR_raw"] - P.params["t_LR_raw"]) < 1e-7
+    @test abs(T.info["phi_LR_raw"] - P.params["phi_LR_raw"]) < 1e-7
+    @test T.info["lambda_ref"] ≈ P.lambda_ref rtol = 1e-9
+    # up to the light ring: beyond it u grows like ln(lambda_H - lambda), and a 1e-9 shift of lambda_H moves u at
+    # lambda_H - 1e-3 by 4e-6
+    for λ in range(T.λpast * 0.999, T.λLR; length=41)
         a = source_state(T, λ); b = GP.source_state(P.T, λ)
-        @test a.r ≈ b.r rtol = 1e-10
-        @test a.u ≈ b.u atol = 1e-8
-        @test a.psi ≈ b.psi atol = 1e-8
-        @test a.theta ≈ b.theta atol = 1e-10
+        @test a.r ≈ b.r rtol = 1e-9
+        @test a.u ≈ b.u atol = 1e-7
+        @test a.psi ≈ b.psi atol = 1e-7
+        @test a.theta ≈ b.theta atol = 1e-8
     end
     λrel, w = default_window(T)
     W = make_window(T, λrel, T.info["lambda_LR"], w)

@@ -112,3 +112,14 @@ end
     end
     @test G.whirl_onset(1e-7) == 0 && G.whirl_onset(1e-5) == 1
 end
+
+@testset "ISSO history in deviation variables" begin
+    I = isso_data_cached(0.9, -1.0; cache_dir=joinpath(dirname(@__DIR__), "data"), lmax=30)   # retrograde ISCO of a = 0.9
+    T1 = isso_trajectory(0.9, -1.0, 1e-5, 1.0; isso=I); T2 = isso_trajectory(0.9, -1.0, 1e-5, 2.0; isso=I)
+    @test abs(T1.info["t_LR_raw"] - T2.info["t_LR_raw"]) < 1e-8          # equatorial: chi_a does not matter (absolute variables: 6e-6)
+    @test T1.forward.sol.stats.naccept < 2000                             # absolute variables: 6e4 steps, set by rounding
+    D = G.CircularDeviation(T1.model, I); y = T1.forward(0.5 * T1.info["lambda0"])
+    e, l, q = y[6] - I.E, y[7] - I.L, 0.0
+    exact = Float64(G.Rr(big(0.9), big(I.E) + big(e), big(I.L) + big(l), big(q), big(y[1])))
+    @test G._Rr_dev(D, y[1], e, l, q) ≈ exact atol = 1e-15
+end

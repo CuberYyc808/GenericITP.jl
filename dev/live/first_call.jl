@@ -1,5 +1,5 @@
 # Run time of the first calls in a fresh session after precompilation (Cluster): reading the flux table, building the
-# flux model, itp_trajectory (inclined, equatorial) and isso_trajectory, each twice, with the compile time.
+# flux model, itp_trajectory (inclined, equatorial), itp_waveform and isso_trajectory, each twice, with the compile time.
 #   julia dev/live/first_call.jl
 using GenericITP, Printf
 import GenericITP as G
@@ -12,6 +12,10 @@ for (a, e, x, U, chi) in ((0.9, 0.85, 0.5, 0.2, pi / 3), (0.9, 0.85, 1.0, 0.2, 0
         @printf("itp_trajectory x = %.1f, call %d: %.2f s (compile %.2f; window %.2f with %d tests)\n", x, k, s.time, s.compile_time,
                 T.info["seconds_window"], T.info["window_tests"]); flush(stdout)
     end
+end
+T = itp_trajectory(0.9, 0.85, 0.5, 1e-5, 0.2, pi / 3)
+for k in 1:2
+    s = @timed itp_waveform(T; source_check_omegas=()); @printf("itp_waveform call %d: %.1f s (compile %.1f)\n", k, s.time, s.compile_time); flush(stdout)
 end
 s = @timed isso_data_cached(0.9, 0.5); I = s.value; @printf("isso_data_cached: %.2f s\n", s.time)
 for k in 1:2

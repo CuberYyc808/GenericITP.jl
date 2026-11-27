@@ -46,8 +46,10 @@ function source_segments(nd::SourceNodes, bounds::Vector{Float64}, cfg::SegmentC
     K = length(bounds) + 1; N = length(nd.u)
     off = zeros(Int, N + 1); comp = Int[]; fac = Float64[]
     for i in 1:N
-        for k in 1:K
-            s = segment_factor(bounds, cfg.taper, k, nd.u[i])
+        # component k is nonzero on [b_(k-1), b_k] widened by the erfc steps; beyond 8 tapers a step is below 1e-29 < wmin
+        u = nd.u[i]; klo = K == 1 ? 1 : searchsortedfirst(bounds, u - 8cfg.taper); khi = K == 1 ? 1 : searchsortedlast(bounds, u + 8cfg.taper) + 1
+        for k in klo:khi
+            s = segment_factor(bounds, cfg.taper, k, u)
             (K == 1 || s >= cfg.wmin) && (push!(comp, k); push!(fac, s))
         end
         off[i+1] = length(comp)

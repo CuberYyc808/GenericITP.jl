@@ -16,8 +16,8 @@ This notebook computes a trajectory, plots it, computes its waveform and plots i
 may want to change on the way. Units $G = c = M = 1$; waveforms are $r\,h/\mu$.
 
 **Run time** (one core). A trajectory takes about a second, most of it the search for the anchor window (Sec. 1.2); the
-first one of a session adds a few seconds of compilation. A waveform mode takes about half a minute; the first
-`itp_waveform` of a session also compiles (a minute or so).
+first one of a session adds a few seconds of compilation. A waveform mode takes about half a minute (a few minutes for
+the long histories of ISCO / ISSO plunges); the first `itp_waveform` of a session adds a few seconds of compilation.
 ''')
 
 code(r'''

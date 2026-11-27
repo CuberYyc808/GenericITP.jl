@@ -9,7 +9,10 @@ function load(f)
     end
 end
 u1, h1, uLR = load(ARGS[1]); u2, h2, _ = load(ARGS[2])
-u1 == u2 || error("different grids")
+# grids of the same step and length whose start moved with the trajectory (circular sources: the history changes at
+# rounding, ~1e-7 M): compared point by point, with the shift printed
+(length(u1) == length(u2) && maximum(abs.(diff(u1) .- diff(u2))) < 1e-9) || error("different grids")
+@printf("grid shift %.2e M\n", u2[1] - u1[1])
 d = abs.(h1 .- h2); H = maximum(abs.(h1))
 @printf("max |dh| / max |h| = %.2e\n", maximum(d) / H)
 for (lo, hi) in ((-Inf, -300.0), (-300.0, 0.0), (0.0, 100.0), (100.0, 300.0), (300.0, 600.0), (600.0, Inf))

@@ -66,14 +66,19 @@ nodes per trajectory, 1e-5 from the exact averages. k_R is switched on smoothly 
 1/e^2) and keeps its d = 1e-4 value closer to the separatrix. `flux_grid(a, x)` is the tabulated form of the same model
 (one-point tables on a grid in e, as in the first version of the package); trajectories of the two agree to 3e-3 M in t_LR.
 
-**Run time** (one core). A trajectory: 0.3-2 s for most of the parameter space (24 cases from a = 0 to 0.99, e = 0.025
-to 0.9), most of it the search for the anchor window: about a dozen trial integrations, placed by the whirl time of the
-earlier ones (`anchor_window`); up to ~10 s for retrograde orbits at e = 0.9. Another U_a or n_back with the same
-window: under a second. The first trajectory of a session adds ~4 s of compilation (mostly the plunge geodesic of
-KerrGeodesics), the first `isso_trajectory` ~10 s. A waveform mode: about half a minute (the fiducial (2,2) and (3,3)
-modes 30-35 s, the equatorial (2,2) 18 s on one Skylake core of the Cluster; about twice as fast as the previous
-version, the same frequencies). Of that, the frequency sampling is nearly all (2000-2400 frequencies, each a GSN radial
-solve, radial and angular tables and a sum over the source nodes); the transform to the time domain takes ~1 s.
+**Run time** (one core of the Cluster, Skylake). Eccentric trajectory: 0.3-2 s for most of the parameter space (24 cases
+from a = 0 to 0.99, e = 0.025 to 0.9), most of it the search for the anchor window: about a dozen trial integrations,
+placed by the whirl time of the earlier ones (`anchor_window`); up to ~10 s for retrograde orbits at e = 0.9. Another U_a
+or n_back with the same window: under a second. ISSO / ISCO trajectory (`isso_trajectory`): 0.01 s for the equatorial
+ISCO (the history is integrated in deviation variables from the ISSO constants, Circular.jl; in absolute variables the
+rounding of E and Lz set the step size, 6 s for the retrograde ISCO of a = 0.9), ~1 s for an inclined ISSO; its GSN
+fluxes take about a minute once per (a, x) and are cached (`isso_data_cached`, l sum to convergence).
+Compilation: precompiling the package runs short trajectories and a short waveform (about 5 minutes once), after which
+the first trajectory of a session adds ~4 s (mostly the plunge geodesic of KerrGeodesics) and the first waveform ~5 s.
+A waveform mode: 15-40 s for eccentric trajectories (2000-2400 frequencies, each a GSN radial solve, radial and angular
+tables and a sum over the source nodes), 40-200 s for ISSO / ISCO plunges, whose long histories need 1e5-6e5 source nodes
+(a = 0.9: x = +1 37 s, x = 0.5 90 s, x = -1 200 s; a = 0: 100 s). The transform to the time domain is a BLAS matrix
+product on the uniform grid (`transform`; ~1% of the time for eccentric sources, 5-20% for the longest).
 Frequencies below wband/4 are summed on coarser node sets (`coarse_nodes`, `SourceConfig(levels=4)`); this changes h at
 ~1e-10 of its peak near the merger, the size of the differences between two equally fine node layouts, and leaves the late
 tail unchanged (2e-14). `SourceConfig(levels=0)` takes one node set for all frequencies, as the earlier versions did.

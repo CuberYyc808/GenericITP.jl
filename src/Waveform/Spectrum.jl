@@ -162,12 +162,27 @@ _clamp_tau(S, tau, prev) = (Lc = (S.ue - S.us) / 2; [(S.us - Lc <= tau[k] <= S.u
 function quad_nodes(ps::Vector{Panel}, umin, umax, Wtap)
     ws = Float64[]; wq = Float64[]; G = ComplexF64[]; ts = Float64[]
     for p in ps
-        hw = (p.b - p.a) / 2; UR = maximum(max(abs(umax - tk), abs(umin - tk)) for tk in p.tau); K = length(p.tau)
-        x, w = gausslegendre(length(p.t) + ceil(Int, hw * UR) + 24)
+        hw = (p.b - p.a) / 2; UR = maximum(max(abs(umax - tk), abs(umin - tk)) for tk in p.tau); n = length(p.t)
+        x, w = gausslegendre(n + ceil(Int, hw * UR) + 24)
+        # barycentric weights on the Lobatto points, shared by all components; columns that are zero (the model panels of
+        # the inner march carry only the first) are skipped
+        bw = [(isodd(j) ? 1.0 : -1.0) * ((j == 1 || j == n) ? 0.5 : 1.0) for j in 1:n]
+        live = [k for k in axes(p.f, 2) if any(!iszero, view(p.f, :, k))]
+        dτ = [p.tau[k] - p.tau[1] for k in live]
+        F = p.f[:, live]; λ = zeros(n)
         for i in eachindex(x)
             om = (p.a + p.b) / 2 + hw * x[i]
-            g = bary(p.t, view(p.f, :, 1), x[i])
-            for k in 2:K; g += bary(p.t, view(p.f, :, k), x[i]) * cis(om * (p.tau[k] - p.tau[1])); end
+            hit = 0; den = 0.0
+            for j in 1:n
+                d = x[i] - p.t[j]
+                d == 0 && (hit = j; break)
+                λ[j] = bw[j] / d; den += λ[j]
+            end
+            g = zero(ComplexF64)
+            for c in eachindex(live)
+                v = hit > 0 ? F[hit, c] : (s = zero(ComplexF64); @inbounds(for j in 1:n; s += λ[j] * F[j, c]; end); s / den)
+                g += dτ[c] == 0 ? v : v * cis(om * dτ[c])
+            end
             push!(ws, om); push!(wq, hw * w[i] * (Wtap === nothing ? 1.0 : planck(abs(om), 0.75Wtap, Wtap))); push!(G, g); push!(ts, p.tau[1])
         end
     end
@@ -178,34 +193,34 @@ end
     transform(nodes, u)
 
 h(u) = sum_k wq_k G_k e^{-i omega_k (u - tau_k)} (oscillatory kernel kept exactly). On a uniform grid u_j = u_1 + (j-1) du
-the phase factor of node k is advanced by multiplying with e^{-i omega_k du} and recomputed from cis every 256 points, so
-the rounding of the recurrence (~256 eps) stays below that of the phase argument itself (eps |omega (u - tau)|); four
-nodes are advanced together (independent multiplications). Other grids: the direct sum.
+the grid is cut into blocks of B = 256 points; at the first point of a block the phase factor of node k comes from cis,
+within the block it is advanced by powers of e^{-i omega_k du}, so that h on all blocks is one complex matrix product,
+H[m, b] = sum_k (e^{-i omega_k du})^(m-1) c_k e^{-i omega_k (u_b - tau_k)}, done by BLAS on chunks of nodes. The rounding
+of the powers (~256 eps) stays below that of the phase argument itself (eps |omega (u - tau)|). Other grids: the direct sum.
 """
 function transform(nodes, u::AbstractVector{Float64})
-    ws, wq, G, ts = nodes; n = length(u); out = zeros(ComplexF64, n)
+    ws, wq, G, ts = nodes; n = length(u); nk = length(ws)
     du = n > 1 ? (u[end] - u[1]) / (n - 1) : 0.0
     if n < 3 || any(j -> abs(u[j] - u[1] - (j - 1) * du) > 1e-12 * max(1.0, abs(u[j])), 1:n)
-        @inbounds for j in 1:n, k in eachindex(ws)
+        out = zeros(ComplexF64, n)
+        @inbounds for j in 1:n, k in 1:nk
             out[j] += wq[k] * G[k] * cis(-ws[k] * (u[j] - ts[k]))
         end
         return out
     end
-    B = 256; nk = length(ws)
-    c(k) = k <= nk ? wq[k] * G[k] : 0.0im
-    ph(k, j) = k <= nk ? cis(-ws[k] * (u[j] - ts[k])) : 0.0im
-    st(k) = k <= nk ? cis(-ws[k] * du) : 0.0im
-    @inbounds for k in 1:4:nk
-        c1, c2, c3, c4 = c(k), c(k + 1), c(k + 2), c(k + 3); r1, r2, r3, r4 = st(k), st(k + 1), st(k + 2), st(k + 3)
-        for j0 in 1:B:n
-            z1 = c1 * ph(k, j0); z2 = c2 * ph(k + 1, j0); z3 = c3 * ph(k + 2, j0); z4 = c4 * ph(k + 3, j0)
-            for j in j0:min(j0 + B - 1, n)
-                out[j] += (z1 + z2) + (z3 + z4)
-                z1 *= r1; z2 *= r2; z3 *= r3; z4 *= r4
-            end
+    B = 256; nb = cld(n, B); C = 1024
+    H = zeros(ComplexF64, B, nb); P = Matrix{ComplexF64}(undef, B, C); V = Matrix{ComplexF64}(undef, C, nb)
+    for k0 in 1:C:nk
+        kc = min(C, nk - k0 + 1)
+        @inbounds for c in 1:kc
+            k = k0 + c - 1; r = cis(-ws[k] * du); z = complex(1.0)
+            for m in 1:B; P[m, c] = z; z *= r; end
+            ck = wq[k] * G[k]
+            for b in 1:nb; V[c, b] = ck * cis(-ws[k] * (u[(b-1)*B+1] - ts[k])); end
         end
+        mul!(H, view(P, :, 1:kc), view(V, 1:kc, :), true, true)
     end
-    out
+    vec(H)[1:n]
 end
 
 # The time-domain check (a full transform of all panels so far) only feeds the outer stopping rule, so it is done only where

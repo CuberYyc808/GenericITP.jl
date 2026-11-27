@@ -32,6 +32,8 @@ end
 
 const C3 = NTuple{3,ComplexF64}
 _c(x) = ComplexF64(x)
+# a value that is real (SWSH at real c): its real part (an imaginary part beyond rounding would be an error of SWSH)
+_re(z) = (abs(imag(z)) <= 1e-14 * abs(z) || error("SWSH value $z is not real"); Float64(real(z)))
 
 # cos(pi k (j + 1/2) / n) for the first-kind Chebyshev transform, cached per n (read-mostly, thread-safe)
 const _DCT_CACHE = Dict{Int,Matrix{Float64}}()
@@ -43,10 +45,10 @@ _dct(n) = lock(_DCT_LOCK) do
 end
 
 "Chebyshev coefficients of three sampled functions at once (values on cheb_points(n, ...)), written to c[o+1:o+n]."
-function _cheb3_coeffs!(c::Vector{C3}, o::Int, f::AbstractVector{C3})
+function _cheb3_coeffs!(c::Vector{NTuple{3,T}}, o::Int, f::AbstractVector{NTuple{3,T}}) where {T}
     n = length(f); D = _dct(n)
     @inbounds for k in 1:n
-        s1 = s2 = s3 = zero(ComplexF64)
+        s1 = s2 = s3 = zero(T)
         for j in 1:n; d = D[k, j]; s1 += d * f[j][1]; s2 += d * f[j][2]; s3 += d * f[j][3]; end
         c[o+k] = (s1, s2, s3)
     end
@@ -54,8 +56,8 @@ function _cheb3_coeffs!(c::Vector{C3}, o::Int, f::AbstractVector{C3})
 end
 
 "Clenshaw sum of three Chebyshev series c[o+1:o+n] at t in [-1, 1]."
-@inline function _cheb3_eval(c::Vector{C3}, o::Int, n::Int, t::Float64)
-    a1 = a2 = a3 = b1 = b2 = b3 = zero(ComplexF64); t2 = 2t
+@inline function _cheb3_eval(c::Vector{NTuple{3,T}}, o::Int, n::Int, t::Float64) where {T}
+    a1 = a2 = a3 = b1 = b2 = b3 = zero(T); t2 = 2t
     @inbounds for k in o+n:-1:o+2
         ck = c[k]
         a1, b1 = muladd(t2, a1, ck[1] - b1), a1
@@ -132,11 +134,10 @@ end
     t = 2 * (u - (q - 1)) - 1
     @inbounds _cheb3_eval(tb.c, tb.off[q], tb.n[q], t)
 end
-
-"Chebyshev table in theta of (S, S', S''); S'' from the angular equation."
+"Chebyshev table in theta of (S, S', S''); S'' from the angular equation. S is real for real c, and so is the table."
 struct _STab
     a0::Float64; b0::Float64; n::Int
-    c::Vector{C3}
+    c::Vector{NTuple{3,Float64}}
 end
 
 # (1/sin)(sin S')' + (c^2 cos^2 - 2 c s cos - (m + s cos)^2 / sin^2 + s + A) S = 0, A fitted to SWSH's own S'' at one angle
@@ -145,7 +146,7 @@ _ang_pot(s, m, c, A, th) = (cs = cos(th); sn = sin(th); c^2 * cs^2 - 2c * s * cs
 function _swsh_table(sw, s, m, c, th_lo, th_hi, cfg::ConvolutionConfig)
     if th_hi - th_lo < 1e-14
         t = (th_lo + th_hi) / 2
-        return _STab(t - 0.5, t + 0.5, 1, [(_c(sw(t, 0.0)), _c(sw(t, 0.0; theta_derivative=1)), _c(sw(t, 0.0; theta_derivative=2)))])
+        return _STab(t - 0.5, t + 0.5, 1, [(_re(sw(t, 0.0)), _re(sw(t, 0.0; theta_derivative=1)), _re(sw(t, 0.0; theta_derivative=2)))])
     end
     # separation constant of this SWSH normalisation, from one direct S'' (well inside the range, away from zeros of S)
     tf = th_lo + 0.37 * (th_hi - th_lo); S0f, S1f = SWSH.value_and_theta_derivative(sw, tf); S2f = _c(sw(tf, 0.0; theta_derivative=2))
@@ -153,8 +154,8 @@ function _swsh_table(sw, s, m, c, th_lo, th_hi, cfg::ConvolutionConfig)
     n = cfg.ntheta; tprev = Inf
     while true
         xs = cheb_points(n, th_lo, th_hi); S0, S1 = SWSH.value_and_theta_derivative(sw, xs)
-        f = [(_c(S0[j]), _c(S1[j]), _c(-cot(xs[j]) * S1[j] - _ang_pot(s, m, c, A, xs[j]) * S0[j])) for j in 1:n]
-        cc = Vector{C3}(undef, n); _cheb3_coeffs!(cc, 0, f); tl = _tailrel(cc, 0, n, _max3(f))
+        f = [(_re(S0[j]), _re(S1[j]), -cot(xs[j]) * _re(S1[j]) - _ang_pot(s, m, c, A, xs[j]) * _re(S0[j])) for j in 1:n]
+        cc = Vector{NTuple{3,Float64}}(undef, n); _cheb3_coeffs!(cc, 0, f); tl = _tailrel(cc, 0, n, _max3(f))
         # converged, or the tail has reached the scatter of the SWSH values (more points only make each node dearer)
         (tl <= cfg.stab_tol || tl > 0.3tprev || n >= 96) && return _STab(th_lo, th_hi, n, cc)
         n = ceil(Int, 1.5n); tprev = tl
@@ -187,12 +188,17 @@ end
 
 # the kernel times e^{i Phi}
 @inline function _kernel_reduced(ms::ModeSetup, nd::SourceNodes, i::Int)
-    a = ms.a; c = ms.c; m = ms.m; omega = ms.omega
+    @inbounds Y, Yp, Xt = _y_eval(ms.ytab, nd.rstar[i])
+    @inbounds S0, S1, S2 = _swsh_eval(ms.stab, nd.theta[i])
+    _kernel_alg(ms, nd, i, Y, Yp, Xt, S0, S1, S2)
+end
+
+# the kernel times e^{i Phi} from the table values at node i
+@inline function _kernel_alg(ms::ModeSetup, nd::SourceNodes, i::Int, Y, Yp, Xt, S0, S1, S2)
+    a = ms.a; c = ms.c; m = ms.m
     @inbounds begin
-        r = nd.r[i]; xr = nd.rstar[i]
-        Y, Yp, Xt = _y_eval(ms.ytab, xr)
+        r = nd.r[i]
         sn = nd.sn[i]; cs = nd.cs[i]; isn = 1 / sn; ct = cs * isn
-        S0, S1, S2 = _swsh_eval(ms.stab, nd.theta[i])
         ρ = nd.rho[i]; ρb = nd.rhob[i]; iρ = 1 / ρ
         L1 = -m * isn + c * sn + ct; L2 = L1 + ct; L2p = (m * cs - 2) * isn^2 + c * cs
         L2S = S1 + L2 * S0; L1L2S = S2 + (L1 + L2) * S1 + (L2p + L1 * L2) * S0
@@ -253,12 +259,12 @@ function _node_pass(ms::ModeSetup, nd::SourceNodes, omega::Float64, m::Int, seg,
     kr = zeros(K); ki = zeros(K); kcr = zeros(K); kci = zeros(K); kab = zeros(K)
     @inbounds for i in eachindex(nd.r)
         term = nd.weight[i] * _kernel_reduced(ms, nd, i) * cis(omega * nd.v[i] - m * nd.psi[i] - _bigphi(omega, m, nd.rstar[i], nd.phiH[i]))
-        absum += abs(term)
+        at = abs(term); absum += at
         y = real(term) - cr; t = sr + y; cr = (t - sr) - y; sr = t
         y = imag(term) - ci; t = si + y; ci = (t - si) - y; si = t
         K > 1 || continue
         for j in seg.off[i]+1:seg.off[i+1]
-            k = seg.comp[j]; tk = seg.fac[j] * term; kab[k] += abs(tk)
+            k = seg.comp[j]; tk = seg.fac[j] * term; kab[k] += seg.fac[j] * at
             y = real(tk) - kcr[k]; t = kr[k] + y; kcr[k] = (t - kr[k]) - y; kr[k] = t
             y = imag(tk) - kci[k]; t = ki[k] + y; kci[k] = (t - ki[k]) - y; ki[k] = t
         end

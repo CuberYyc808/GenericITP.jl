@@ -6,19 +6,37 @@ const _GL_LOCK = ReentrantLock()
 """
     gausslegendre(n) -> (x, w)
 
-Gauss-Legendre nodes and weights on [-1, 1] (Golub-Welsch start, Newton polish). Cached and thread-safe.
+Gauss-Legendre nodes and weights on [-1, 1]: a start from the Golub-Welsch eigenvalues (n <= 200) or from Tricomi's
+asymptotic formula (larger n, where the eigenvalue solver is the O(n^2) bulk of the work and the formula is already
+accurate to ~1/n^4), then three Newton steps. Cached and thread-safe. The Legendre recurrence runs on 8 nodes at once
+(independent lanes), which matters for the rules of thousands of nodes the time-domain transform asks for.
 """
 function gausslegendre(n::Integer)
     lock(_GL_LOCK) do
         get!(_GL_CACHE, Int(n)) do
-            x = eigvals(SymTridiagonal(zeros(n), [k / sqrt(4k^2 - 1) for k in 1:n-1]))
+            x = n <= 200 ? eigvals(SymTridiagonal(zeros(n), [k / sqrt(4k^2 - 1) for k in 1:n-1])) :
+                [(1 - 1 / (8n^2) + 1 / (8n^3)) * cos(pi * (4k - 1) / (4n + 2)) for k in n:-1:1]      # ascending
             w = similar(x)
-            leg(t) = (p0 = 1.0; p1 = t; for k in 2:n; p0, p1 = p1, ((2k - 1) * t * p1 - (k - 1) * p0) / k; end; (p1, n * (t * p1 - p0) / (t^2 - 1)))
-            for i in 1:n
-                for _ in 1:3; p, dp = leg(x[i]); x[i] -= p / dp; end
-                p, dp = leg(x[i]); w[i] = 2 / ((1 - x[i]^2) * dp^2)
+            for i0 in 1:8:n
+                _gl_polish!(x, w, n, i0:min(i0 + 7, n))
             end
             (x, w)
+        end
+    end
+end
+
+function _gl_polish!(x, w, n, I)
+    L = length(I); t = zeros(8); p0 = zeros(8); p1 = zeros(8)
+    for it in 1:4                                  # three Newton steps, then the weights
+        @inbounds for l in 1:L; t[l] = x[I[l]]; p0[l] = 1.0; p1[l] = t[l]; end
+        for k in 2:n
+            @inbounds @simd for l in 1:8
+                q = ((2k - 1) * t[l] * p1[l] - (k - 1) * p0[l]) / k; p0[l] = p1[l]; p1[l] = q
+            end
+        end
+        @inbounds for l in 1:L
+            dp = n * (t[l] * p1[l] - p0[l]) / (t[l]^2 - 1)
+            it <= 3 ? (x[I[l]] = t[l] - p1[l] / dp) : (w[I[l]] = 2 / ((1 - t[l]^2) * dp^2))
         end
     end
 end

@@ -78,9 +78,11 @@ Compilation: precompiling the package runs short trajectories and a short wavefo
 the first trajectory of a session adds ~4 s (mostly the plunge geodesic of KerrGeodesics) and the first waveform ~5 s.
 A waveform mode: 15-30 s for eccentric trajectories (2000-2400 frequencies, each a GSN radial solve, radial and angular
 tables and a sum over the source nodes), 25-120 s for ISSO / ISCO plunges, whose long histories need 1e5-6e5 source nodes
-(a = 0.9: x = +1 26 s, x = 0.5 40-45 s, x = -1 105-115 s; a = 0: 55-70 s; 20-30% more on a slow node). The transform to
-the time domain is a BLAS matrix product on the uniform grid (`transform`; ~1% of the time for eccentric sources, ~20% for
-the longest, half of it the interpolation of the hundreds of time segments at the quadrature nodes, `quad_nodes`).
+(a = 0.9: x = +1 20-26 s, x = 0.5 40-45 s, x = -1 100-115 s; a = 0: 48-68 s; 20-30% more on a slow node). The transform
+to the time domain is a BLAS matrix product on the uniform grid (`transform`; ~1% of the time for eccentric sources, ~14%
+for the longest, a third of it the interpolation of the hundreds of time segments at the quadrature nodes, `quad_nodes`).
+Each frequency panel takes (k + n + 12 k^(1/3))/2 + 12 Gauss-Legendre nodes for the largest phase k = hw |u - tau| it has
+to integrate (half of the earlier n + k + 24; the quadrature stays at its rounding floor, dev/live/gl_osc.jl).
 Frequencies below wband/4 are summed on coarser node sets (`coarse_nodes`, `SourceConfig(levels=4)`); this changes h at
 ~1e-10 of its peak near the merger, the size of the differences between two equally fine node layouts, and leaves the late
 tail unchanged (2e-14). `SourceConfig(levels=0)` takes one node set for all frequencies, as the earlier versions did.

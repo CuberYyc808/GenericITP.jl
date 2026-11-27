@@ -163,12 +163,17 @@ _clamp_tau(S, tau, prev) = (Lc = (S.ue - S.us) / 2; [(S.us - Lc <= tau[k] <= S.u
 # are shared by all components); summed node by node it was a serial chain of n products per component and node, most of
 # the transform time of long sources (hundreds of components). On a symmetric rule (n > 200, gausslegendre) the nodes are
 # taken in mirror pairs omega = mid -+ s: e^{i omega dtau} = e^{i mid dtau} e^{-+i s dtau} needs one cis per pair.
+# Node count: on a panel the integrand of every u is a polynomial of degree n - 1 (the interpolant) times e^{i k x}, k <= hw UR,
+# and N Gauss-Legendre nodes integrate it to rounding once 2N > k + n + 12 k^(1/3): the Legendre coefficients of e^{i k x} fall
+# off within a few k^(1/3) past degree k (dev/live/gl_osc.jl: 8 k^(1/3) reaches the 1e-15 floor for k up to 16000). Panels
+# under the Planck taper, which is not a polynomial, keep the earlier N = n + k + 24 (twice the nodes elsewhere).
 function quad_nodes(ps::Vector{Panel}, umin, umax, Wtap)
     ws = Float64[]; wq = Float64[]; G = ComplexF64[]; ts = Float64[]
     for p in ps
         hw = (p.b - p.a) / 2; mid = (p.a + p.b) / 2
-        UR = maximum(max(abs(umax - tk), abs(umin - tk)) for tk in p.tau); n = length(p.t)
-        x, w = gausslegendre(n + ceil(Int, hw * UR) + 24); N = length(x)
+        UR = maximum(max(abs(umax - tk), abs(umin - tk)) for tk in p.tau); n = length(p.t); k = hw * UR
+        tapered = Wtap !== nothing && max(abs(p.a), abs(p.b)) > 0.75Wtap
+        x, w = gausslegendre(tapered ? n + ceil(Int, k) + 24 : ceil(Int, (k + n + 12cbrt(k)) / 2) + 12); N = length(x)
         # barycentric weights on the Lobatto points, shared by all components; columns that are zero (the model panels of
         # the inner march carry only the first) are skipped
         bw = [(isodd(j) ? 1.0 : -1.0) * ((j == 1 || j == n) ? 0.5 : 1.0) for j in 1:n]

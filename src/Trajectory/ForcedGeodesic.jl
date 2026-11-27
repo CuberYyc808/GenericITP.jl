@@ -21,11 +21,15 @@ end
 struct ITPModel{T}
     a::Float64
     mu::Float64
-    tb::T                                  # FluxTable (one separatrix point) or FluxTable2D (a grid in e)
+    tb::T                                  # LiveFlux (default), FluxTable (one separatrix point) or FluxTable2D (a grid in e)
     equatorial::Bool
     ru::Float64; rLR::Float64; rf::Float64; rH::Float64
     Es::Float64; Ls::Float64; Qs::Float64
 end
+
+# The tables depend on the osculating orbit through (d, e) only; LiveFlux also takes its inclination (A = sqrt(z_-), Lz).
+separatrix_distance(tb, o, A, L) = separatrix_distance(tb, o)
+fluxes(tb, d, o, A, L) = fluxes(tb, d, o)
 
 function rhs!(du, y, M::ITPModel, λ)
     a = M.a; r, ur, χ, E, L, Q = y[1], y[2], y[3], y[6], y[7], y[8]
@@ -40,8 +44,8 @@ function rhs!(du, y, M::ITPModel, λ)
     end
     th = acos(z); uth = A == 0 ? 0.0 : -A * cos(χ) * χd / sin(th)
     sE, sL = loss_profiles(r, ur, th, uth, Tt, Tp)
-    o = osculating_orbit(a, E, L, Q); d = separatrix_distance(M.tb, o)
-    FE, _, FQ = fluxes(M.tb, d, o)
+    o = osculating_orbit(a, E, L, Q); d = separatrix_distance(M.tb, o, A, L)
+    FE, _, FQ = fluxes(M.tb, d, o, A, L)
     NE, NL, kR = norms(M.tb, d, o, A, L)
     rE = -M.mu * FE; rQ = -M.mu * FQ
     dE = Tt * rE * sE / NE * σ

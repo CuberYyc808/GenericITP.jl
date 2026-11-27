@@ -120,21 +120,24 @@ function separatrix_constants(flux::FluxTable, a, e, x)
     @assert flux.a == a && Float64(so["e_s"]) == e && Float64(so["x_s"]) == x "the flux table is for a different separatrix point"
     (Float64(so["E_s"]), Float64(so["L_s"]), Float64(so["Q_s"]), Float64(so["p_s"]))
 end
-function separatrix_constants(flux::FluxTable2D, a, e, x)
+function separatrix_constants(flux::Union{FluxTable2D,LiveFlux}, a, e, x)
     ps = KG.kerr_geo_separatrix(a, e, x)
     (constants_pex(a, ps, e, x)..., ps)
 end
 
 """
-    itp_trajectory(a, e, x, mu, U_a, chi_a; flux, n_back=3, window=nothing)
+    itp_trajectory(a, e, x, mu, U_a, chi_a; n_back=3, window=nothing)
 
-ITP trajectory of the six parameters (Sec. II D). `flux` is the `FluxTable` of the separatrix point (a, e, x), which also
-fixes the separatrix constants, or a `FluxTable2D` (a grid in e, one model for every e). The default is the grid built from
-the publication flux table for (a, x) (`flux_grid`, cached after the first call). `window` is the anchor window (`read_window(file)` or a NamedTuple (Dm, dE_minus,
-dE_plus)); `nothing` bisects it (`anchor_window`). The backward leg runs through `n_back` earlier apocentres.
+ITP trajectory of the six parameters (Sec. II D). The backward leg runs through `n_back` earlier apocentres (the history
+before the last apocentre). `window` is the anchor window (`read_window(file)` or a NamedTuple (Dm, dE_minus, dE_plus));
+`nothing` bisects it (`anchor_window`). The fluxes come from the publication table and the norms of the radiation
+profile are evaluated along the trajectory (`LiveFlux`); nothing is built beforehand.
+
+Internal: the keyword `flux` replaces the flux model, for the regression tests against the production code (a `FluxTable`
+of the separatrix point (a, e, x), which also fixes the separatrix constants) and for the grid model `flux_grid(a, x)`.
 """
-function itp_trajectory(a, e, x, mu, U_a, chi_a; flux=flux_grid(a, x; mu=mu), n_back::Integer=3, window=nothing)
-    flux isa FluxTable2D && (flux = with_unbound_e(flux, e))
+function itp_trajectory(a, e, x, mu, U_a, chi_a; n_back::Integer=3, window=nothing, flux=LiveFlux(a, x))
+    flux isa Union{FluxTable2D,LiveFlux} && (flux = with_unbound_e(flux, e))
     Es, Ls, Qs, ps = separatrix_constants(flux, a, e, x)
     _, ru = separatrix_energy(a, Ls, Qs, ps / (1 + e), Es)
     rLR = photon_ring_radius(a, Ls, Qs)
@@ -145,6 +148,7 @@ function itp_trajectory(a, e, x, mu, U_a, chi_a; flux=flux_grid(a, x; mu=mu), n_
     merge!(T.info, Dict{String,Any}("e" => e, "x" => x, "U_a" => U_a, "chi_a" => chi_a, "p_s" => ps,
         "Dm" => w.Dm, "dE_minus" => w.dE_minus, "dE_plus" => w.dE_plus, "dE_a" => dEa))
     T.info["crossing"] = crossing(T)
+    flux isa LiveFlux && (T.info["norm_nodes"] = length(flux.nodes); T.info["torus_averages"] = flux.evaluations)
     T
 end
 
@@ -159,12 +163,13 @@ O((Delta d / d)^2) difference, ~ 5e-3 / k^2 for cycle k.
 function cycle_fluxes(T::ITPTrajectory)
     M = T.model; A = reverse(T.info["apocentres"])          # anchor first, then further back
     y(λ) = λ >= T.λsplit ? T.forward(λ) : T.backward(λ)
-    dist(s) = separatrix_distance(M.tb, osculating_orbit(M.a, s[6], s[7], s[8]))
+    amp(s) = polar_amplitude(M.a, s[6], s[7], s[8])[1]
+    dist(s) = separatrix_distance(M.tb, osculating_orbit(M.a, s[6], s[7], s[8]), amp(s), s[7])
     rows = NamedTuple[]
     for k in 1:length(A)-1
         s1, s0 = y(A[k]), y(A[k+1])
         d = (dist(s1) + dist(s0)) / 2
-        F = fluxes(M.tb, d, osculating_orbit(M.a, s1[6], s1[7], s1[8])); Δt = s1[4] - s0[4]
+        F = fluxes(M.tb, d, osculating_orbit(M.a, s1[6], s1[7], s1[8]), amp(s1), s1[7]); Δt = s1[4] - s0[4]
         push!(rows, (cycle=k, d=d, dE_rel=(s1[6] - s0[6]) / Δt / (-M.mu * F[1]) - 1, dL_rel=(s1[7] - s0[7]) / Δt / (-M.mu * F[2]) - 1))
     end
     rows

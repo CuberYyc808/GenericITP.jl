@@ -44,47 +44,100 @@ function gsn_fluxes(a, p, e, x; tol=1e-6, kw...)
 end
 
 """
-    torus_norms(tb, mu, E, L, Q; source=nothing, n1=256, n2=16) -> (N_E, N_L, k_R, p, e, a_E, a_Q, a_R, rates)
+    torus_norms(tb, mu, E, L, Q; source=nothing) -> (N_E, N_L, k_R, p, e, a_E, a_Q, a_R, rates)
 
-Torus averages of the loss profiles, N = <s T_t>/<T_t>, and the radial-force constant k_R that makes the averaged Lz'
-of Eq. (24) equal to the flux (Eq. 25), on the osculating orbit of (E, Lz, Q). Uniform grids in the radial phase
-psi (r = p/(1 + e cos psi)) and the polar phase chi, weighted by dlambda = dpsi dchi / (psi' chi'). The integrands are
-smooth and periodic, so the trapezoidal sums converge exponentially: 256 x 16 agrees with 8192 x 128 to 1e-13 in N and
-1e-11 in k_R from e = 0.05 to 0.9 and a up to 0.99 (dev/norm_table/torus_convergence.jl, 2026-11-26).
-The fluxes are those of the orbit itself, `source(d, e)`, when a source is given (else the table's, at its own e_s):
-k_R balances <Lz'> against the Lz and Q fluxes together, so both must belong to the same orbit. With the table's fluxes
-the Q flux of e_s sits on an orbit of another e, and at a = 0 that leaves k_R dependent on x, ~ (1 - x^2).
+`torus_average` on the osculating orbit of (E, Lz, Q) with the fluxes of the table `tb` at its separatrix distance, or
+with `source(d, e)`, the fluxes of the orbit itself. k_R balances <Lz'> against the Lz and Q fluxes together, so both
+must belong to the same orbit: with the table's fluxes (those of e_s) on an orbit of another e, k_R absorbs the mismatch,
+~ (1 - x^2) at a = 0.
 """
-function torus_norms(tb::FluxTable, mu, E, L, Q; source=nothing, n1=256, n2=16)
-    a = tb.a; o = osculating_orbit(a, E, L, Q); p, e, r3, r4 = o.p, o.e, o.r3, o.r4
+function torus_norms(tb::FluxTable, mu, E, L, Q; source=nothing, kw...)
+    o = osculating_orbit(tb.a, E, L, Q); d = separatrix_distance(tb, o)
+    torus_average(tb.a, tb.equatorial, mu, E, L, Q, source === nothing ? fluxes(tb, d) : source(d, o.e); orbit=o, kw...)
+end
+
+"""
+    torus_average(a, equatorial, mu, E, L, Q, F; orbit=osculating_orbit(a, E, L, Q), n1=nothing, n2=16)
+
+Torus averages of the loss profiles on the bound orbit (E, Lz, Q), N = <s T_t>/<T_t> (Eqs. 21-22), and the radial-force
+constant k_R that makes the averaged Lz' of the mass shell (Eq. 24) equal to the flux (Eq. 25), with the fluxes
+F = (F_E, F_L, F_Q) of that orbit. Returns (N_E, N_L, k_R, p, e, a_E, a_Q, a_R, rates), where
+k_R = (r_L + (r_E/N_E) a_E + (r_Q/N_L) a_Q) / (2 (r_E/N_E) a_R), a_E = <R_E T_t s_E/R_L>/<T_t>, a_Q = <R_Q T_t s_L/R_L>/<T_t>,
+a_R = <u_r^2 T_t s_E/R_L>/<T_t> and r_k = -mu F_k.
+
+The averages are over Mino time. Radial direction: uniform nodes in the Mino-time phase, u = K q_r/pi, with
+r = (r1 g + r3 h)/(g + h), g = r2 - r3, h = (r1 - r2) cn^2(u | k^2), k^2 = (r1 - r2)(r3 - r4)/((r1 - r3)(r2 - r4))
+(r1 > r2 > r3 > r4 the roots of R; u = 0 pericentre, u = K apocentre), and u_r^2 = R(r) from the factorized potential.
+In this variable the whirl near the separatrix (r2 -> r3, k -> 1) is spread out: the integrand stays analytic in a strip
+of width ~ 1/ln(1/(r2 - r3)), so the midpoint sums converge exponentially with a few tens of nodes at any distance from
+the separatrix (uniform nodes in psi, r = p/(1 + e cos psi), need ~ 1/sqrt(d) nodes). `n1` is the number of nodes on the
+half period; `nothing` sets it from the nearest singularity of the integrand (r -> infinity at u = K + i y,
+sn^2(y | 1 - k^2) = (r2 - r4)/(r1 - r4), and the zero of R_L when it lies between r3 and r2), for an error ~ e^-40.
+Polar direction: `n2` uniform nodes in chi (cos theta = sqrt(z_-) sin chi), weight 1/chi'.
+"""
+function torus_average(a, equatorial, mu, E, L, Q, F; orbit=osculating_orbit(a, E, L, Q), n1=nothing, n2=16)
+    o = orbit; r1, r2, r3, r4 = o.r1, o.r2, o.r3, o.r4
     A, bzp, bzm = polar_amplitude(a, E, L, Q)
-    d = separatrix_distance(tb, o)
-    FE, FL, FQ = source === nothing ? fluxes(tb, d) : source(d, e); rE, rL, rQ = -mu * FE, -mu * FL, -mu * FQ
-    # one pass; the Lz' sums are linear in 1/N_E, 1/N_L, so they are accumulated without the norms:
-    #   <Lz'>_shell = -(rE/N_E) <R_E T_t s_E/R_L> - (rQ/N_L) <R_Q T_t s_L/R_L>,  radial part = (2 rE/N_E) <u_r^2 T_t s_E/R_L>
-    sw = 0.0; sE_ = 0.0; sL_ = 0.0; aE = 0.0; aQ = 0.0; aR = 0.0
-    nχ = tb.equatorial ? 1 : n2
-    for i in 1:n1
-        ψ = 2pi * (i - 0.5) / n1; c = cos(ψ)
-        r = p / (1 + e * c)
-        ψd = sqrt(max((1 - E^2) * (r - r3) * (r - r4), 0.0)) * (1 + e * c) / sqrt(1 - e^2)
-        ur = p * e * sin(ψ) / (1 + e * c)^2 * ψd
-        RE, RL, RQ = RC(a, E, L, Q, r)
+    FE, FL, FQ = F; rE, rL, rQ = -mu * FE, -mu * FL, -mu * FQ
+    g = r2 - r3; m1 = (r1 - r4) * g / ((r1 - r3) * (r2 - r4))           # complementary parameter 1 - k^2
+    an, ratios = landen(m1); K = pi / (2an)
+    nr = n1 === nothing ? radial_nodes(a, E, L, r1, r2, r3, r4, K) : n1
+    nχ = equatorial ? 1 : n2
+    S2 = ones(nχ); XW = ones(nχ); UTH2 = zeros(nχ)                    # sin^2 theta, 1/chi', u_theta^2 at the polar nodes
+    if !equatorial
         for j in 1:nχ
-            χ = tb.equatorial ? 0.0 : 2pi * (j - 0.5) / n2
-            z = A * sin(χ); χd = tb.equatorial ? 1.0 : sqrt(max(bzp - bzm * sin(χ)^2, 0.0))
-            uth = tb.equatorial ? 0.0 : -A * cos(χ) * χd / sqrt(1 - z^2)
-            Tt, Tp = dt_dphi(a, E, L, Q, r, 1 - z^2)
-            sE, sL = loss_profiles(r, ur, acos(z), uth, Tt, Tp)
-            w = 1 / (ψd * χd)
-            sw += w * Tt; sE_ += w * sE * Tt; sL_ += w * sL * Tt
-            aE += w * RE * Tt * sE / RL; aQ += w * RQ * Tt * sL / RL; aR += w * ur^2 * Tt * sE / RL
+            sχ, cχ = sincos(2pi * (j - 0.5) / nχ); χd2 = max(bzp - bzm * sχ^2, 0.0)
+            S2[j] = 1 - (A * sχ)^2; XW[j] = 1 / sqrt(χd2); UTH2[j] = A^2 * cχ^2 * χd2 / S2[j]
         end
     end
-    NE = sE_ / sw; NL = sL_ / sw
-    sp = -(rE / NE) * aE - (tb.equatorial ? 0.0 : (rQ / NL) * aQ)
-    sr = 2rE / NE * aR
-    (NE=NE, NL=NL, kR=(rL * sw - sp) / sr, p=p, e=e, aE=aE / sw, aQ=aQ / sw, aR=aR / sw, rates=(rE, rL, rQ))
+    sw = 0.0; sE_ = 0.0; sL_ = 0.0; aE = 0.0; aQ = 0.0; aR = 0.0
+    for i in 1:nr
+        sn, cn = sn_cn(K * (i - 0.5) / nr, an, ratios)
+        h = (r1 - r2) * cn^2; den = g + h
+        r = (r1 * g + r3 * h) / den
+        ur2 = (1 - E^2) * ((r1 - r3) * h / den) * (g * (r1 - r2) * sn^2 / den) * ((r1 - r3) * g / den) * (r - r4)   # R(r)
+        RE, RL, RQ = RC(a, E, L, Q, r)
+        Δ = r^2 - 2r + a^2; ra2 = r^2 + a^2; P = E * ra2 - a * L
+        for j in 1:nχ
+            s2 = S2[j]
+            Tt = ra2 * P / Δ - a * (a * E * s2 - L); Tp = a * P / Δ - (a * E - L / s2)
+            rd2 = ur2 / Tt^2; v2 = rd2 + r^2 * (UTH2[j] + s2 * Tp^2) / Tt^2
+            sE = (12v2 - 11rd2) / r^4; sL = (2v2 - 3rd2 + 2 / r) / r^3
+            w = Tt * XW[j]
+            sw += w; sE_ += w * sE; sL_ += w * sL
+            aE += w * RE * sE / RL; aQ += w * RQ * sL / RL; aR += w * ur2 * sE / RL
+        end
+    end
+    NE = sE_ / sw; NL = sL_ / sw; aE /= sw; aQ /= sw; aR /= sw
+    kR = (rL + (rE / NE) * aE + (equatorial ? 0.0 : (rQ / NL) * aQ)) / (2rE / NE * aR)
+    (NE=NE, NL=NL, kR=kR, p=o.p, e=o.e, aE=aE, aQ=aQ, aR=aR, rates=(rE, rL, rQ))
+end
+
+"Descending Landen (AGM) sequence of the complementary parameter m1 = 1 - m: (a_n, [c_i/a_i]); K(m) = pi/(2 a_n)."
+function landen(m1)
+    a = 1.0; b = sqrt(m1); c = sqrt(max(1 - m1, 0.0)); ratios = Float64[]
+    while abs(c) > eps() * a && length(ratios) < 40
+        a, b, c = (a + b) / 2, sqrt(a * b), (a - b) / 2
+        push!(ratios, c / a)
+    end
+    (a, ratios)
+end
+
+"sn(u | m) and cn(u | m) from the Landen sequence of `landen` (Abramowitz & Stegun 16.4)."
+function sn_cn(u, a, ratios)
+    phi = ldexp(a * u, length(ratios))
+    for i in length(ratios):-1:1
+        phi = (phi + asin(ratios[i] * sin(phi))) / 2
+    end
+    sincos(phi)
+end
+
+# nodes on the half period for an error ~ e^-40: 20 K/(pi y), y the distance of the nearest singularity in u
+function radial_nodes(a, E, L, r1, r2, r3, r4, K)
+    y = asin(sqrt((r2 - r4) / (r1 - r4)))                    # r -> infinity (lower bound of y)
+    r0 = 2 - 2a * E / L                                      # R_L = -2r (2aE + Lz (r - 2)) = 0
+    r3 < r0 < r2 && (y = min(y, atan(sqrt((r2 - r0) * (r1 - r3) / ((r0 - r3) * (r1 - r2))))))   # on u = i y
+    clamp(ceil(Int, 20K / (pi * y)), 8, 4096)
 end
 
 """
@@ -174,10 +227,10 @@ function adiabatic_path(tb::FluxTable, dmin, dmax, nd; source=nothing)
 end
 
 "First-order dependence of the norms on (e, x) off the adiabatic path: e at fixed d (p moving with p_s(e)), x at fixed (p, e)."
-function norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; source=nothing, resolution=(256, 16))
+function norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; source=nothing)
     nd = length(dd)
     ep = [z.e for z in tn]; xp = [eq ? 1.0 : inclination_x(a, C...) for C in path]
-    lnN(p, e, x) = (z = torus_norms(tb0, mu, constants_pex(a, p, e, x)...; source=source, n1=resolution[1], n2=resolution[2]); (log(z.NE), log(z.NL), z.kR))
+    lnN(p, e, x) = (z = torus_norms(tb0, mu, constants_pex(a, p, e, x)...; source=source); (log(z.NE), log(z.NL), z.kR))
     function node(k)                           # (c_e, c_x) at path node k; the nodes run in parallel
         d, p, e, x = dd[k], tn[k].p, ep[k], xp[k]
         he = min(1e-3, e / 2)
@@ -271,10 +324,10 @@ the radial-force constant k_R, which is independent of it at linear order. k_R g
 force is the only freedom left to fix <Lz'> and it acts through u_r^2 ~ e^2); `radial_force=false` sets it to zero, so
 that Lz' follows from the mass shell alone, as on the e = 0 branch. `source(d, e)`, the fluxes of any orbit near the
 separatrix (as `fluxes(FluxSlice, d, e)`), makes the adiabatic path and the torus averages use the fluxes of the orbit
-itself instead of those of the fixed-e family. `resolution = (n1, n2)` is the (psi, chi) grid of the torus averages.
+itself instead of those of the fixed-e family.
 """
 function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4, dmax=0.3, nd=40, file="",
-                          separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing, radial_force=true, source=nothing, resolution=(256, 16))
+                          separatrix=nothing, eg=nothing, pg=nothing, G_sep=nothing, radial_force=true, source=nothing)
     R = table_rates(a, e_s, x_s, d_nodes, F_nodes, F_u; separatrix=separatrix, eg=eg, pg=pg, G_sep=G_sep)
     eq = R.eq; sep = R.sep; ps, Es, Ls, Qs = (Float64(sep[k]) for k in ("p_s", "E_s", "L_s", "Q_s"))
     flat = ntuple(k -> PPoly([log(dmin), log(dmax)], reshape([0.0, 0.0, 0.0, 1.0], 4, 1)), 3)   # norms 1 while the path is built
@@ -285,8 +338,8 @@ function build_flux_table(a, e_s, x_s, d_nodes, F_nodes, F_u; mu=1e-5, dmin=1e-4
         tn = [circular_norms(a, eq, ps + dd[k], path[k]...) for k in 1:nd]
         corr = eq ? nothing : circular_x_correction(a, x_s, ps, dd, ld)
     else
-        tn = fetch.([Threads.@spawn(torus_norms(tb0, mu, C...; source=source, n1=resolution[1], n2=resolution[2])) for C in path])   # nodes in parallel
-        corr = norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; source=source, resolution=resolution)
+        tn = fetch.([Threads.@spawn(torus_norms(tb0, mu, C...; source=source)) for C in path])   # nodes in parallel
+        corr = norm_correction(tb0, mu, a, x_s, eq, dd, ld, path, tn, radial_force; source=source)
     end
     # matching law of the norms below d_min: shape on the unstable orbit at r_u
     ru = e_s == 0 ? ps : separatrix_energy(a, Ls, Qs, ps / (1 + e_s), Es)[2]    # e_s = 0: r_u is the ISSO (triple root)

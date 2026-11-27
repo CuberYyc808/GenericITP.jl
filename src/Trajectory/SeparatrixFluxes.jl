@@ -100,6 +100,10 @@ function SeparatrixFluxes(file::AbstractString=default_flux_file())
     SeparatrixFluxes(data, String(file), string(hash(read(file)); base=16))
 end
 
+const _FLUXES = Ref{Union{Nothing,SeparatrixFluxes}}(nothing)
+"The publication flux table (data/separatrix_fluxes.csv), read once per session."
+default_fluxes() = (_FLUXES[] === nothing && (_FLUXES[] = SeparatrixFluxes()); _FLUXES[]::SeparatrixFluxes)
+
 # d direction at one grid point
 _flux_d(V::Vector{NTuple{3,Float64}}, d) = d <= 0 ? V[1] : ntuple(i -> D_PATCHES(d_coordinate(d), j -> V[j][i]), 3)
 

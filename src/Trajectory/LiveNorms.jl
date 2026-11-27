@@ -51,13 +51,13 @@ const LIVE_SMAX = 0.25                              # the lattice ends at d = e 
 _node_sigma(tb, i) = LIVE_S1 + i * tb.hσ
 
 """
-    LiveFlux(a, x; fluxes=default_fluxes(), hσ=0.0025, he=0.01, e1=0.02, e2=0.05, law=true)
+    LiveFlux(a, x; fluxes=default_fluxes(), hσ=0.002, he=0.01, e1=0.02, e2=0.05, law=true)
 
 The flux model of spin a and inclination x evaluated along the trajectory (see the header of LiveNorms.jl): fluxes from
 the publication table, norms from torus averages on a lattice with spacings `hσ` in sigma = 1/(ln(1/d) + 5) and `he` in e;
 k_R is switched on between e1 and e2. `law=false` takes the table's own interpolation in d inside its first node.
 """
-function LiveFlux(a, x; fluxes::SeparatrixFluxes=default_fluxes(), hσ=0.0025, he=0.01, e1=0.02, e2=0.05, law=true)
+function LiveFlux(a, x; fluxes::SeparatrixFluxes=default_fluxes(), hσ=0.002, he=0.01, e1=0.02, e2=0.05, law=true)
     eq = abs(x) == 1; hx = eq ? 0.0 : min(1e-3, (1 - abs(x)) / 2)
     eg = collect(range(0.0, 0.96; length=97)); sep(xx) = [KG.kerr_geo_separatrix(a, e, xx) for e in eg]
     S = FluxSlice(fluxes, a, x); Sup = eq ? S : FluxSlice(fluxes, a, x + hx); Sdn = eq ? S : FluxSlice(fluxes, a, x - hx)

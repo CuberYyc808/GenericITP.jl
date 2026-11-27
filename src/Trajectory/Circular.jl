@@ -159,9 +159,9 @@ e p / s_x, s_x ~ mu^(2/5) the Ori-Thorne width: below it the inward drift is fas
 radial turning points near the plunge. `info["e_last_apocentre"]` is the eccentricity at the last apocentre when there
 is one (the definition of e on the eccentric branch).
 
-With `flux` (a FluxTable of the separatrix point e_s = 0, built with `radial_force=false`) the equations are those of the
-eccentric branch, with the same GSN fluxes F(d), loss profiles and norms, so that the two branches share their flux model;
-without it the rates are the constant ISSO fluxes (Ori-Thorne).
+With `flux = LiveFlux(a, x)` the equations are those of the eccentric branch, with the same table fluxes F(d, e), loss
+profiles and norms, so that the two branches share their flux model; without it (the default, used by the Letters) the
+rates are the constant ISSO fluxes (Ori-Thorne).
 """
 function isso_trajectory(a, x, mu, chi_a; e=0.0, phase=0.0, isso::ISSOData=isso_data_cached(a, x), L0=-60.0, flux=nothing)
     I = isso; eq = abs(x) == 1

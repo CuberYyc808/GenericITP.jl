@@ -46,20 +46,20 @@ function anchor_window(M::ITPModel, χa; tol=1e-12)
         isempty(B.pericentres) ? (-1, -B.sol.t[end]) : (1, -B.pericentres[1])
     end
     step = tol * max(1.0, abs(M.Es))
-    _, dEm = window_end(forward, -Dm, 0.0, κ2, step)
-    dEp, _ = window_end(backward, 0.0, Dm, κ2, step)
-    (Dm=Dm, dE_minus=dEm, dE_plus=dEp)
+    _, dEm, n1 = window_end(forward, -Dm, 0.0, κ2, step)
+    dEp, _, n2 = window_end(backward, 0.0, Dm, κ2, step)
+    (Dm=Dm, dE_minus=dEm, dE_plus=dEp, tests=n1 + n2)
 end
 
 """
-    window_end(test, x_yes, x_no, κ2, step) -> (x_yes, x_no)
+    window_end(test, x_yes, x_no, κ2, step) -> (x_yes, x_no, number of tests)
 
 The point where test(x) = (sign, tau) changes sign, bracketed to `step`: Brent's method on s = sign exp(-κ2 (tau - tau_0)).
 Returns the two ends of the final bracket, the last "yes" and the first "no".
 """
 function window_end(test, x_yes, x_no, κ2, step)
-    τ0 = Ref(NaN)
-    f(x) = ((σ, τ) = test(x); isnan(τ0[]) && (τ0[] = τ); σ * exp(-κ2 * (τ - τ0[])))
+    τ0 = Ref(NaN); n = Ref(0)
+    f(x) = ((σ, τ) = test(x); n[] += 1; isnan(τ0[]) && (τ0[] = τ); σ * exp(-κ2 * (τ - τ0[])))
     a, b = x_yes, x_no; fa, fb = f(a), f(b)
     (fa > 0 && fb < 0) || error("anchor window: the tests at the two ends of [$x_yes, $x_no] do not differ")
     c, fc = a, fa; d = e = b - a
@@ -93,7 +93,7 @@ function window_end(test, x_yes, x_no, κ2, step)
         b += abs(d) > tol1 ? d : copysign(tol1, xm)
         fb = f(b)
     end
-    fb > 0 ? (b, c) : (c, b)
+    fb > 0 ? (b, c, n[]) : (c, b, n[])
 end
 
 """

@@ -155,8 +155,10 @@ function _osculating(a, E, L, Q, z)
         rc = real(z[1])
         return (p=rc, e=0.0, r1=rc, r2=rc, r3=real(z[3]), r4=real(z[4]))
     end
+    im = max(abs(imag(z[1])), abs(imag(z[2])), abs(imag(z[3])))
+    im > 1e-6 * abs(real(z[1])) && return nothing             # a complex pair beyond any rounding: no bound orbit
     # near e = 0 and the separatrix three roots crowd together and carry ~eps^(1/3) errors: polish them
-    max(abs(imag(z[1])), abs(imag(z[2])), abs(imag(z[3]))) > 1e-12 * abs(real(z[1])) && return _osculating_polished(a, E, L, Q, z)
+    im > 1e-12 * abs(real(z[1])) && return _osculating_polished(a, E, L, Q, z)
     real(z[2]) <= real(z[3]) && return nothing
     ra, rp = real(z[1]), real(z[2])
     (p=2ra * rp / (ra + rp), e=(ra - rp) / (ra + rp), r1=ra, r2=rp, r3=real(z[3]), r4=real(z[4]))

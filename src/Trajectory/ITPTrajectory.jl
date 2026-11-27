@@ -157,7 +157,7 @@ function itp_trajectory(a, e, x, mu, U_a, chi_a; n_back::Integer=3, window=nothi
     t0 = time(); T = trajectory_from_apocentre(M, anchor_state(M, dEa, chi_a); n_back=n_back)
     merge!(T.info, Dict{String,Any}("e" => e, "x" => x, "U_a" => U_a, "chi_a" => chi_a, "p_s" => ps,
         "Dm" => w.Dm, "dE_minus" => w.dE_minus, "dE_plus" => w.dE_plus, "dE_a" => dEa,
-        "seconds_window" => tw, "seconds_legs" => time() - t0))
+        "seconds_window" => tw, "seconds_legs" => time() - t0, "window_tests" => get(w, :tests, 0)))
     T.info["crossing"] = crossing(T)
     flux isa LiveFlux && (T.info["norm_nodes"] = count(!isnan, view(flux.nodes, 1, :, :)); T.info["torus_averages"] = flux.evaluations)
     T

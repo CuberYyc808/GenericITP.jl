@@ -57,6 +57,11 @@ function rhs!(du, y, M::ITPModel, λ)
     nothing
 end
 
+# Integrator tolerances of every trajectory leg (fixed, not a keyword). Do not tighten them in Float64: below reltol ~1e-14
+# the error estimate of Vern9 sits at round-off and its step control collapses (a research driver at 1e-15 took 2e3 -> 2e5
+# steps for the prograde ISCO of a = 0.9 and ran out of memory with the dense output); 100x tighter moves the a = 0.9 ISCO
+# tail amplitude by <= 8e-5. More accuracy needs a wider float type (Double64), not a smaller reltol. The circular history is
+# integrated in deviation variables (Circular.jl), where 1e-13 already gives a rounding floor of ~1e-10 M in t_LR.
 const SOLVER = (reltol=1e-13, abstol=1e-14, maxiters=10^8)
 
 _cb(f, up, down) = DE.ContinuousCallback(f, up, down)

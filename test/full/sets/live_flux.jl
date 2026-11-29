@@ -80,8 +80,9 @@ end
     @test turn_on_lambda(T, 9) == A[1] && turn_on_lambda(T, 0) == A[end]
     @test turn_on_lambda(T, 7.5) ≈ (A[end-7] + A[end-8]) / 2
     W = turn_on_window(T, turn_on_lambda(T, 9), turn_on_lambda(T, 7), T.info["lambda_LR"])
-    @test G.window_value(W, W.start) ≈ 1e-8 rtol = 1e-6
-    @test 1 - G.window_value(W, W.lambda_rel) ≈ 1e-8 rtol = 1e-6
+    @test W.eps == 1e-12
+    @test G.window_value(W, W.start) ≈ 1e-12 rtol = 1e-6
+    @test 1 - G.window_value(W, W.lambda_rel) ≈ 1e-12 rtol = 1e-3      # 1 - w carries the rounding of w, 1e-16 / 1e-12
     @test W.start == A[1] && W.lambda_rel == A[3]
 end
 

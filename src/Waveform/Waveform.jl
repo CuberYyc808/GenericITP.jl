@@ -73,7 +73,7 @@ H = -2 S_lm(theta_obs) e^{i m phi_obs} Z / omega^2 and h_lm = int H e^{-i omega 
 `wf.hmodes[k]` (the k-th requested mode) and their sum `wf.h` = r (h_+ - i h_x)/mu; `wf.modes` keeps the spectra and
 diagnostics per mode and `wf.times` the retarded times u_start (source start), u_release (window fully on) and u_LR.
 
-Turn-on of the source, Eq. (numerics_switch_on). `turn_on = (k_start, k_full)`: the erfc window rises from eps = 1e-8 at
+Turn-on of the source, Eq. (numerics_switch_on). `turn_on = (k_start, k_full)`: the erfc window rises from eps = 1e-12 at
 `k_start` cycles before the reference point of the trajectory to 1 - eps at `k_full` cycles before it (`turn_on_lambda`:
 apocentres before the anchor for an eccentric trajectory, azimuthal turns before the ISSO crossing for a circular one);
 the trajectory must reach that far back (`n_back >= k_start`). The companion Letters use (9, 7) for eccentric and generic

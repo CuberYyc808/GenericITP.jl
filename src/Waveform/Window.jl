@@ -15,7 +15,8 @@
 Base.@kwdef struct WindowConfig
     mode::Symbol = :end_at_release
     fraction::Float64 = 0.1
-    eps::Float64 = 1e-8
+    eps::Float64 = 1e-12                 # the source starts with a jump of eps; the late tail amplifies it (~1e6 at the prograde
+                                         # ISCO of a = 0.9: 1e-8, the default before 2026-11-28, left a 1.5e-2 tail error, 1e-12 leaves 1.5e-6)
     extension_phi::Union{Nothing,Float64} = nothing
     extension_t::Union{Nothing,Float64} = nothing
     extension_angle::Union{Nothing,Float64} = deg2rad(10.0)   # default rule (turnon study 2026-10-25); angular distance on the sphere, int sqrt(dtheta^2 + sin^2 theta dphi^2)
@@ -63,12 +64,12 @@ function make_window(T::AbstractSourceTrajectory, λrel, λLR, cfg::WindowConfig
 end
 
 """
-    turn_on_window(T, lambda_start, lambda_full, lambda_LR; eps=1e-8) -> WindowSpec
+    turn_on_window(T, lambda_start, lambda_full, lambda_LR; eps=1e-12) -> WindowSpec
 
 The erfc window of Eq. (numerics_switch_on) from its two ends: w = eps at `lambda_start`, where the source starts, and
 w = 1 - eps at `lambda_full`; lambda_c is their midpoint and Lambda_w = (lambda_full - lambda_start)/(2 erfcinv(2 eps)).
 """
-function turn_on_window(T::AbstractSourceTrajectory, λstart, λfull, λLR; eps=1e-8)
+function turn_on_window(T::AbstractSourceTrajectory, λstart, λfull, λLR; eps=1e-12)
     λstart < λfull < λLR || error("turn-on: need lambda_start < lambda_full < lambda_LR")
     z = erfinv(0.98); k = erfcinv(2eps); σ = (λfull - λstart) / (2k); λc = (λfull + λstart) / 2; tof(λ) = bl_time(T, λ)
     WindowSpec(:end_at_release, σ, λc, λstart, λc - z * σ, λc + z * σ, λfull, λLR, tof(λLR) - tof(λfull),

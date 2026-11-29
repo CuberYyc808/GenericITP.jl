@@ -18,7 +18,7 @@ run("waveform") && @testset "full waveform, eccentric" begin
     flux = FluxTable(joinpath(INPUTS, "anchor", "tables_ecc.toml"))
     T = itp_trajectory(0.9, 0.85, 1.0, 1e-5, 0.5, 0.0; flux=flux,
                        window=read_window(joinpath(INPUTS, "anchor", "reference_ecc_eta1e-05_U0.5.toml")))
-    λrel, w = default_window(T)
+    λrel, w = default_window(T); w = GenericITP.with(w; eps=1e-8)       # the production window (eps 1e-8)
     λLR = T.info["lambda_LR"]
     # one node set for all frequencies, as in production (levels = 0; the coarse sets of the default change H at its noise,
     # ~1e-12 of the peak, and then the sampler picks other frequencies)

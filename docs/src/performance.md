@@ -50,4 +50,4 @@ depend on omega kept per node, a node of the generic fiducial costs 100-145 ns (
 higher numbers at high frequency). These changes move h by < 1e-12 of its peak;
 `ytab_cut = stab_cut = 0, ytab_wsat = Inf` give the tables of the earlier versions.
 
-Each frequency panel of the time-domain transform takes (k + n + 12 k^(1/3))/2 + 12 Gauss-Legendre nodes for the largest phase k = hw |u - tau| it has to integrate (`dev/live/gl_osc.jl`: the quadrature stays at its rounding floor).
+Each frequency panel of the time-domain transform takes (k + n + 12 k^(1/3))/2 + 12 Gauss-Legendre nodes for the largest phase k = hw |u - tau| it has to integrate (the quadrature stays at its rounding floor).

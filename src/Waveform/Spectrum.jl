@@ -165,7 +165,7 @@ _clamp_tau(S, tau, prev) = (Lc = (S.ue - S.us) / 2; [(S.us - Lc <= tau[k] <= S.u
 # taken in mirror pairs omega = mid -+ s: e^{i omega dtau} = e^{i mid dtau} e^{-+i s dtau} needs one cis per pair.
 # Node count: on a panel the integrand of every u is a polynomial of degree n - 1 (the interpolant) times e^{i k x}, k <= hw UR,
 # and N Gauss-Legendre nodes integrate it to rounding once 2N > k + n + 12 k^(1/3): the Legendre coefficients of e^{i k x} fall
-# off within a few k^(1/3) past degree k (dev/live/gl_osc.jl: 8 k^(1/3) reaches the 1e-15 floor for k up to 16000). Panels
+# off within a few k^(1/3) past degree k (tested: 8 k^(1/3) reaches the 1e-15 floor for k up to 16000). Panels
 # under the Planck taper, which is not a polynomial, keep the earlier N = n + k + 24 (twice the nodes elsewhere).
 function quad_nodes(ps::Vector{Panel}, umin, umax, Wtap)
     ws = Float64[]; wq = Float64[]; G = ComplexF64[]; ts = Float64[]

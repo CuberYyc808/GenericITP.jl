@@ -20,7 +20,7 @@ GenericITP. The layout follows the LISA 0PA flux datasets: this description, a m
 | `separatrix_fluxes_metadata.json` | the same information as this file, machine readable |
 | `build_summary.json` | row counts of the last build |
 
-The two `.dat` tables and the missing list are built by `dev/build_flux_dataset.py` from the per-point TOML files on the Caltech
+The two `.dat` tables and the missing list were built by `build_flux_dataset.py` (in the git history, commit c8352a4) from the per-point TOML files on the Caltech
 HPC Cluster (one TOML per GSN call, which also keeps every scalar the solver returns):
 `tasks/20261115_sep_flux_phase1/out_prodA`, `out_prodB` (phase 1 production) and
 `tasks/20261121_itp_sepflux_ext/out/{tier1,tier2,tier3,rerun1,cal}` (2026-11-21 extension).
@@ -89,8 +89,8 @@ plus 36 cells of the prograde high-spin patch; up to 15 `e` nodes and 14 `d` nod
 ## Interpolation (master table)
 
 `separatrix_fluxes.csv` holds the totals (infinity + horizon) on the grid nodes, `branch,a,x,e,d,Edot,Ldot,Qdot,tol`, losses
-positive; it is built from `dataset_kerr_separatrix_gsn.dat` by `dev/build_master_table.py`, leaving out the points listed in
-`separatrix_fluxes_bad.tsv` (`dev/find_bad_points.py`). `src/Trajectory/SeparatrixFluxes.jl` interpolates it one direction at
+positive; it is built from `dataset_kerr_separatrix_gsn.dat` by `build_master_table.py`, leaving out the points listed in
+`separatrix_fluxes_bad.tsv` (`find_bad_points.py`; both in the git history, commit c8352a4). `src/Trajectory/SeparatrixFluxes.jl` interpolates it one direction at
 a time with barycentric Lagrange interpolation, within the patch that holds the point: `d` in `s = 1/(ln(1/d) + 5)`, patches
 [0, 0.3] (12 nodes, `d = 0` included) and [0.3, 1] (3 nodes); `e` in `sqrt(e)` on the deficit `1 - F/F_u` (`ln F_u` for
 `F_u`), patches [0, 0.700067] and [0.700067, 0.9]; `x` on `ln E`, `L/E` and `Q`; `a` in `-ln(1 - a)` (prograde, patches

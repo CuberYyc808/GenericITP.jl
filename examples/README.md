@@ -14,8 +14,6 @@ of compilation for the first one). The first `isso_trajectory` of an $(a, x)$ co
 (about a minute) and caches them in the Julia depot (`scratchspaces/`, or the folder in the environment variable
 `GENERICITP_CACHE`).
 
-`dev/example_check.jl` runs the notebook's computations without the plots (for a machine without plotting packages).
-
 ## Running
 
 The notebook runs in your own Julia environment. Add the package and the plotting packages (Printf is a standard library):

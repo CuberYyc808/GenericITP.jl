@@ -2,7 +2,7 @@
 # tables, same pinned windows, same process. The port keeps every formula and operation order, so the trajectories
 # agree to rounding when they take the radial roots of the osculating orbit the same way, from the eigenvalues of the
 # companion matrix (argument `eig`). GenericITP takes them from Newton and Vieta, which is faster; the two agree to the
-# rounding of a near double root (e to ~1e-11 near the separatrix, dev/live/roots_accuracy.jl). With the anchor at
+# rounding of a near double root (e to ~1e-11 near the separatrix). With the anchor at
 # U_a = 0.5 the orbit sits on the separatrix (d ~ 1e-8), where the flux depends on d like 1/ln(1/d), and that rounding
 # moves t_LR by ~2e-5 (ecc; gen is bit-identical: its forward leg never has a bound osculating orbit).
 #

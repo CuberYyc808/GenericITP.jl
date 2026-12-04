@@ -1,4 +1,4 @@
-# The computations of examples/itp_example.ipynb without the plots (written by dev/make_example_notebook.py).
+# The computations of examples/itp_example.ipynb without the plots (keep in step with the notebook).
 using GenericITP, Printf
 
 a, e, x = 0.9, 0.85, 0.5         # spin; eccentricity and inclination of the separatrix orbit

@@ -8,8 +8,7 @@ loaded from a checkout (`JULIA_LOAD_PATH="<env>:<path>/GenericITP.jl:@stdlib" ju
 | file | what it does |
 |---|---|
 | `cluster_tests.sh` | submits the full test suite (`test/full`), one job per set |
-| `make_example_notebook.py` | writes `examples/itp_example.ipynb` (no outputs) and `example_check.jl` |
-| `example_check.jl` | the notebook's computations without the plots |
+| `example_check.jl` | the computations of `examples/itp_example.ipynb` without the plots |
 | `build_flux_dataset.py`, `find_bad_points.py`, `build_master_table.py` | build `data/separatrix_fluxes.csv` from the GSN flux runs (the first one reads the cluster run folders) |
 | `flux_point.jl`, `assemble_points.jl`, `small_e.jl` | one-point flux tables from direct GSN fluxes |
 

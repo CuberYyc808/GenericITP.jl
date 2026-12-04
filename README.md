@@ -11,7 +11,7 @@ GenericITP.jl computes the inspiral–transition–plunge (ITP) trajectory of a 
 </p>
 
 A generic orbit ($a = 0.9$, $e = 0.85$, $x = 0.5$, $\mu = 10^{-5}$, $U_a = 0.2$, $\chi_a = \pi/3$) through its last cycles and the plunge (top), and the
-waveform $h_+$ it emits (bottom) with all the $\ell\ge 4$ modes.
+waveform $h_+$ it emits (bottom) with all the $\ell\le 4$ modes.
 
 ## Installation
 

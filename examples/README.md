@@ -27,3 +27,6 @@ checkout next to the GenericITP.jl clone).
 Open the notebook with Jupyter and a Julia kernel (IJulia) that uses that environment.
 
 Units: $G = c = M = 1$; waveforms are $r\,h_{\ell m}/\mu$.
+
+`animation.jl` makes the animation of the README (`itp_animation.gif`). The figures of the notebook are also saved in
+`figures/`.

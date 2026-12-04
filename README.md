@@ -11,6 +11,14 @@ The waveform uses [GeneralizedSasakiNakamura.jl](https://github.com/ricokaloklo/
 radial functions and [SpinWeightedSpheroidalHarmonics.jl](https://github.com/ricokaloklo/SpinWeightedSpheroidalHarmonics.jl)
 for the angular functions. Units are $G = c = M = 1$; waveforms are per unit mass ratio $\mu$.
 
+<p align="center">
+  <img width="70%" src="examples/itp_animation.gif" alt="A generic orbit plunging into a Kerr black hole and its waveform">
+</p>
+
+A generic orbit ($a = 0.9$, $e = 0.85$, $x = 0.5$, $\mu = 10^{-5}$) through its last cycles and the plunge (top), and the
+waveform $h_+$ it emits (bottom); the cursor and the particle are at the same retarded time. Made by
+[`examples/animation.jl`](examples/animation.jl).
+
 ## Installation
 
 Julia 1.12 or later is required.

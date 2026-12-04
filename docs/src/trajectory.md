@@ -22,8 +22,8 @@ T2 = itp_trajectory(a, e, x, mu, 0.7, chi_a; window=anchor_window(T))  # same or
 
 ## Fluxes and norms
 
-**Fluxes.** `data/separatrix_fluxes.csv` holds about ``4\times10^4`` GSN flux points (``a \le 0.99``, all ``x`` except
-0, ``e \le 0.9``, separatrix distance ``d \le 1``; see `data/README_separatrix_fluxes.md`) with a nested barycentric
+**Fluxes.** The publication table (`src/Trajectory/separatrix_fluxes.csv`) holds about ``4\times10^4`` GSN flux points (``a \le 0.99``, all ``x`` except
+0, ``e \le 0.9``, separatrix distance ``d \le 1``) with a nested barycentric
 interpolation ([`SeparatrixFluxes`](@ref), [`separatrix_fluxes`](@ref)). At 400 off-grid GSN points the energy flux has a
 median relative error of ``2\times10^{-5}``. The trajectory takes the fluxes at the osculating ``(d, e)`` with the first
 order in ``x - x_s``. Between ``d = 0`` and the first node ``d = 10^{-4}`` it uses the whirl law

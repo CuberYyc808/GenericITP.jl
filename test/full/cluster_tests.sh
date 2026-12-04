@@ -1,6 +1,6 @@
 #!/bin/bash
 # All tests and regressions on the Cluster, one job per independent piece, submitted at once (expansion, 1 core each).
-#   dev/cluster_tests.sh <task dir> [run script, default run1.sh] [more sbatch options, e.g. --dependency=afterok:ID]
+#   test/full/cluster_tests.sh <task dir> [run script, default run1.sh] [more sbatch options, e.g. --dependency=afterok:ID]
 # prints the job ids
 T=$1; R=${2:-run1.sh}; shift; shift; cd $T
 for s in publication_table live_flux a0_symmetry kerr_potentials trajectory_ecc trajectory_gen window_ecc window_gen waveform_amplitudes; do

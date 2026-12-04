@@ -1,5 +1,6 @@
-# The publication table of orbit-averaged GSN fluxes near the separatrix (data/separatrix_fluxes.csv, built from
-# data/dataset_kerr_separatrix_gsn.dat, see data/README_separatrix_fluxes.md) and its interpolation.
+# The publication table of orbit-averaged GSN fluxes near the separatrix (separatrix_fluxes.csv next to this file: the
+# totals, infinity + horizon, on the grid nodes, `branch,a,x,e,d,Edot,Ldot,Qdot,tol`, losses positive; the raw GSN points
+# and the validation set are published separately) and its interpolation.
 #
 # Grid: prograde (x > 0) and retrograde (x < 0) branches plus a = 0 (x = 1, other x by symmetry); per spin 7 or 12 Radau
 # nodes in x; Chebyshev-Lobatto nodes in sqrt(e) on two patches, [0, 0.700067] (10 nodes) and [0.700067, 0.9] (4 nodes);
@@ -86,7 +87,7 @@ struct SeparatrixFluxes
     tag::String                        # content hash of the file (names the cached tables built from it)
 end
 
-default_flux_file() = joinpath(dirname(dirname(@__DIR__)), "data", "separatrix_fluxes.csv")
+default_flux_file() = joinpath(@__DIR__, "separatrix_fluxes.csv")
 
 function SeparatrixFluxes(file::AbstractString=default_flux_file())
     data = Dict{Char,Dict{Float64,Dict{Float64,Dict{Float64,Vector{NTuple{3,Float64}}}}}}()
@@ -101,7 +102,7 @@ function SeparatrixFluxes(file::AbstractString=default_flux_file())
 end
 
 const _FLUXES = Ref{Union{Nothing,SeparatrixFluxes}}(nothing)
-"The publication flux table (data/separatrix_fluxes.csv), read once per session."
+"The publication flux table (separatrix_fluxes.csv), read once per session."
 default_fluxes() = (_FLUXES[] === nothing && (_FLUXES[] = SeparatrixFluxes()); _FLUXES[]::SeparatrixFluxes)
 
 # d direction at one grid point

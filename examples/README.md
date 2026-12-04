@@ -26,8 +26,8 @@ The notebook runs in your own Julia environment. Add the package and the plottin
 ```
 
 Until GenericITP is registered, add it from a local clone instead: `] dev /path/to/GenericITP.jl`, then `] add Plots LaTeXStrings`.
-GeneralizedSasakiNakamura 0.10 and SpinWeightedSpheroidalHarmonics 1.5 are not registered yet either; they come from the
-package's own `[sources]` (local checkouts next to the GenericITP.jl clone).
+GeneralizedSasakiNakamura 0.10.0 is not registered yet either; it comes from the package's own `[sources]` (a local
+checkout next to the GenericITP.jl clone).
 
 Open the notebook with Jupyter and a Julia kernel (IJulia) that uses that environment.
 

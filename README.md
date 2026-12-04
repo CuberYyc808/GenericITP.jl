@@ -37,17 +37,17 @@ using Pkg
 Pkg.add("GenericITP")
 ```
 
-*Before registration:* GenericITP and two of its dependencies, GeneralizedSasakiNakamura 0.10 and
-SpinWeightedSpheroidalHarmonics 1.5, are not registered yet. Clone the three repositories next to each other and run
-`Pkg.develop(path="GenericITP.jl")`; the `[sources]` section of `Project.toml` takes GSN and SWSH from the sibling
-checkouts. KerrGeodesics 0.5.2 comes from the General registry.
+*Before registration:* GenericITP and GeneralizedSasakiNakamura 0.10.0 are not registered yet. Clone the two
+repositories next to each other and run `Pkg.develop(path="GenericITP.jl")`; the `[sources]` section of `Project.toml`
+takes GSN from the sibling checkout. SpinWeightedSpheroidalHarmonics 1.5 and KerrGeodesics 0.5.2 come from the General
+registry.
 
 ## Quick start
 
 ```julia
 using GenericITP
 T  = itp_trajectory(0.9, 0.85, 0.5, 1e-5, 0.2, pi/3)     # (a, e, x, mu, U_a, chi_a); a fraction of a second
-crossing(T)                                              # :ingoing or :outgoing
+crossing(T).scenario                                     # :ingoing or :outgoing
 landmarks(T); apocentres(T)                              # Mino times: anchor, light ring, horizon; apocentres of the history
 constants(T, 5.0)                                        # (E, Lz, Q) at Mino time 5; constants(T) of the plunge geodesic
 T2 = itp_trajectory(0.9, 0.85, 0.5, 1e-5, 0.7, pi/3; window=anchor_window(T), n_back=11)   # another U_a, longer history: no new search
@@ -181,7 +181,7 @@ trajectories and a short waveform (`src/Common/Precompile.jl`).
 
 GitHub workflows: `CI.yml` (tests on Julia 1.12 and the latest 1.x), `documentation.yml` (Documenter, deployed to
 GitHub Pages; needs the `DOCUMENTER_KEY` secret), `TagBot.yml` (tags releases after registration) and
-`CompatHelper.yml`. CI and the documentation build need GSN 0.10 and SWSH 1.5 to be registered first.
+`CompatHelper.yml`. CI and the documentation build need GSN 0.10.0 to be registered first (then drop `[sources]`).
 
 One-point flux tables can still be built from direct GSN fluxes: `gsn_fluxes` on the fixed-$e$ family and on the
 unstable spherical orbit, then `build_flux_table` and `write_flux_table` (`dev/small_e.jl`, `dev/flux_point.jl`).

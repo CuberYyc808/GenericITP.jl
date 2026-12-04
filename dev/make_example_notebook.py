@@ -16,7 +16,7 @@ This notebook computes a trajectory, plots it, computes its waveform and plots i
 may want to change on the way. Units $G = c = M = 1$; waveforms are $r\,h/\mu$.
 
 **Run time** (one core). A trajectory takes about a second, most of it the search for the anchor window (Sec. 1.2); the
-first one of a session adds a few seconds of compilation. A waveform mode takes about half a minute (a few minutes for
+first one of a session adds a few seconds of compilation. A waveform mode takes about half a minute (one to two minutes for
 the long histories of ISCO / ISSO plunges); the first `itp_waveform` of a session adds a few seconds of compilation.
 ''')
 
@@ -231,10 +231,10 @@ abruptly would add a spurious burst and a spurious late-time tail, so the source
 smoothly from 0 to 1, $\mathcal{W}(\lambda) = \tfrac12\,\mathrm{erfc}[-(\lambda - \lambda_{\rm c})/\Lambda_{\rm w}]$.
 
 * **Default** (`turn_on = nothing`): the window rises over the earliest radial cycle of the history. It is fully on
-  ($1 - 10^{-8}$) at the second apocentre, and the rise takes 0.9 of the time back to the first. With `n_back = 3` the
+  ($1 - 10^{-12}$) at the second apocentre, and the rise takes 0.9 of the time back to the first. With `n_back = 3` the
   waveform then contains two full radial cycles before the last apocentre.
-* **`turn_on = (k_start, k_full)`**: the window rises from $10^{-8}$ at the `k_start`-th apocentre before the anchor,
-  where the source starts, to $1 - 10^{-8}$ at the `k_full`-th. The trajectory must reach that far back,
+* **`turn_on = (k_start, k_full)`**: the window rises from $10^{-12}$ at the `k_start`-th apocentre before the anchor,
+  where the source starts, to $1 - 10^{-12}$ at the `k_full`-th. The trajectory must reach that far back,
   `n_back ≥ k_start`. The companion Letters use `turn_on = (9, 7)`: centred on the 8th apocentre before the anchor, with a
   1%–99% rise of about one radial period. Their test: for windows centred on the 8th apocentre or earlier the waveform
   up to $u - u_{\rm LR} \sim 10^3 M$ no longer depends on where the source is switched on (to 0.4%).

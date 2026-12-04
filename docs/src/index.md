@@ -22,9 +22,9 @@ using Pkg
 Pkg.add("GenericITP")
 ```
 
-Julia 1.12 or later is required. Until the package and its two GSN/SWSH dependencies (GeneralizedSasakiNakamura 0.10,
-SpinWeightedSpheroidalHarmonics 1.5) are registered, clone the three repositories next to each other and
-`Pkg.develop(path="GenericITP.jl")`; the `[sources]` section of `Project.toml` points to the sibling checkouts.
+Julia 1.12 or later is required. Until the package and GeneralizedSasakiNakamura 0.10.0 are registered, clone the two
+repositories next to each other and `Pkg.develop(path="GenericITP.jl")`; the `[sources]` section of `Project.toml`
+points to the sibling GSN checkout. SpinWeightedSpheroidalHarmonics 1.5 comes from the General registry.
 
 ## A first trajectory and waveform
 
@@ -32,7 +32,7 @@ SpinWeightedSpheroidalHarmonics 1.5) are registered, clone the three repositorie
 using GenericITP
 
 T = itp_trajectory(0.9, 0.85, 0.5, 1e-5, 0.2, pi/3)   # (a, e, x, mu, U_a, chi_a)
-crossing(T)                                           # :ingoing or :outgoing separatrix crossing
+crossing(T).scenario                                  # :ingoing or :outgoing separatrix crossing
 landmarks(T)                                          # Mino times of the anchor, the light ring, the horizon
 source_state(T, 5.0)                                  # r, theta, t, phi, v, psi, ... at Mino time 5
 

@@ -1,6 +1,6 @@
 # Quick tests (Pkg.test, CI): the package loads, the flux table is read, a trajectory and a short spectrum run. The full
 # suite (GSN fluxes, trajectories, waveforms, regressions against the production code) is in test/full and runs on a
-# cluster: test/full/cluster_tests.sh, or julia test/full/runtests.jl.
+# cluster: julia test/full/runtests.jl (all sets in one process).
 using Test
 using GenericITP
 

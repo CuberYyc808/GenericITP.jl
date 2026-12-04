@@ -22,9 +22,9 @@ using Pkg
 Pkg.add("GenericITP")
 ```
 
-Julia 1.12 or later is required. Until the package and GeneralizedSasakiNakamura 0.10.0 are registered, clone the two
-repositories next to each other and `Pkg.develop(path="GenericITP.jl")`; the `[sources]` section of `Project.toml`
-points to the sibling GSN checkout. SpinWeightedSpheroidalHarmonics 1.5 comes from the General registry.
+Julia 1.12 or later is required. Until the package is registered, clone it and `Pkg.develop(path="GenericITP.jl")`;
+its dependencies (GeneralizedSasakiNakamura 0.10, SpinWeightedSpheroidalHarmonics 1.5, KerrGeodesics 0.5) come from the
+General registry.
 
 ## A first trajectory and waveform
 

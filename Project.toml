@@ -15,10 +15,6 @@ SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
 SpinWeightedSpheroidalHarmonics = "680e17a6-2a17-48fd-ae01-e2b5a643bef0"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 
-[sources]
-# GSN 0.10.0 is not registered yet: a local checkout of its release branch next to this one. Remove once it is registered.
-GeneralizedSasakiNakamura = {path = "../GeneralizedSasakiNakamura.jl"}
-
 [compat]
 Elliptic = "1"
 GeneralizedSasakiNakamura = "0.10"

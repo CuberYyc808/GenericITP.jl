@@ -10,7 +10,7 @@ GenericITP.jl computes the inspiral–transition–plunge (ITP) trajectory of a 
   <img width="70%" src="examples/itp_animation.gif" alt="A generic orbit plunging into a Kerr black hole and its waveform">
 </p>
 
-A generic orbit ($a = 0.9$, $e = 0.85$, $x = 0.5$, $\mu = 10^{-5}$) through its last cycles and the plunge (top), and the
+A generic orbit ($a = 0.9$, $e = 0.85$, $x = 0.5$, $\mu = 10^{-5}$, $U_a = 0.2$, $\chi_a = \pi/3$) through its last cycles and the plunge (top), and the
 waveform $h_+$ it emits (bottom); the cursor and the particle are at the same retarded time. Made by
 [`examples/animation.jl`](examples/animation.jl).
 

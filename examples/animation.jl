@@ -23,11 +23,12 @@ idx(u) = clamp(searchsortedlast(us, u), 1, length(us))
 rof(u) = rs[idx(u)]
 
 # frames: the retarded time advances by du = c r per frame, so the pericentre passages play at their own pace and the slow
-# stretches near the apocentres are fast-forwarded by r / r_ref (shown on the frame); after the light ring, uniform in u
-r_ref = 6.0; c = 0.55
+# stretches near the apocentres are fast-forwarded by r / r_ref, at most 4 times (shown on the frame); after the light ring,
+# uniform in u
+r_ref = 6.0; c = 0.55; rcap = 4r_ref
 uf = Float64[us[1]]
 while uf[end] < uLR + 5
-    push!(uf, uf[end] + c * max(rof(uf[end]), 2.0))
+    push!(uf, uf[end] + c * clamp(rof(uf[end]), 2.0, rcap))
 end
 append!(uf, range(uLR + 5, uLR + 140; length=60))
 # the separatrix crossing: the particle flashes when it gets there and leaves a faint bright point on its path, labelled for
@@ -35,7 +36,7 @@ append!(uf, range(uLR + 5, uLR + 140; length=60))
 uc = source_state(T, crossing(T).lambda_cross).u
 push!(uf, uc); sort!(unique!(uf)); ic = findfirst(==(uc), uf)
 kc = idx(uc)
-speed = [u < uLR ? rof(u) / r_ref : 1.0 for u in uf]
+speed = [u < uLR ? min(rof(u), rcap) / r_ref : 1.0 for u in uf]
 
 # the view: half-width 1.35 r, smoothed over the frames, so it zooms out towards each apocentre and in at each pericentre
 Lmin = 4.5
@@ -85,7 +86,7 @@ anim = @animate for (i, u) in enumerate(uf)
     end
     lab = speed[i] >= 1.5 ? @sprintf("fast-forward ×%.0f", speed[i]) : ""
     p0 = plot(; axis=false, grid=false, ticks=false, legend=false, background_color=bg, xlims=(0, 1), ylims=(0, 1))
-    annotate!(p0, [(0.02, 0.5, text(@sprintf("a = %.1f   e = %.2f   x = %.1f", a, e, x), 10, fg, :left)),
+    annotate!(p0, [(0.02, 0.5, text(@sprintf("a = %.1f   e = %.2f   x = %.1f   μ = 10⁻⁵   Uₐ = %.1f   χₐ = π/3", a, e, x, Ua), 10, fg, :left)),
                    (0.98, 0.5, text(lab, 10, spark, :right))])
 
     p2 = plot(wf.u[iu] .- uLR, hp[iu]; color=RGB(0.22, 0.27, 0.36), lw=0.9, legend=false, background_color=bg,
@@ -98,4 +99,8 @@ anim = @animate for (i, u) in enumerate(uf)
     vline!(p2, [u - uLR]; color=spark, lw=1.2)
     plot(p0, p1, p2; layout=grid(3, 1; heights=[0.04, 0.70, 0.26]), size=(760, 960), background_color=bg)
 end
-gif(anim, joinpath(@__DIR__, "itp_animation.gif"); fps=20)
+# 13 frames per second (the GIF of the README) and an MP4 of the same frames (kept locally, not in the repository)
+gif(anim, joinpath(@__DIR__, "itp_animation.gif"); fps=13)
+let out = joinpath(@__DIR__, "itp_animation.mp4")          # H.264 at near-lossless quality (CRF 12)
+    Plots.FFMPEG.exe(`-y -v error -framerate 13 -i $(joinpath(anim.dir, "%06d.png")) -c:v libx264 -preset slow -crf 12 -pix_fmt yuv420p -vf 'scale=trunc(iw/2)*2:trunc(ih/2)*2' $out`)
+end

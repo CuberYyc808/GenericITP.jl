@@ -228,6 +228,7 @@ function isso_trajectory(a, x, mu, chi_a; e=0.0, phase=0.0, isso::ISSOData=isso_
     e > 0 && (y0 = add_epicycle!(y0, C, A, phase))
     Mrun = flux === nothing ? CircularDeviation(C, I) : M
     R = circular_run(Mrun, st.λ0, y0, I.rI)
+    isempty(R.crossings) && error("the run from the ISSO start (Ori-Thorne time L0 = $L0) never crosses r_I = $(round(I.rI; digits=4)) inwards: at mu = $mu the start lies outside the Ori-Thorne transition expansion. Try a smaller |L0| or a smaller mu.")
     # chi_0 such that chi = chi_a at the reference point. r(lambda) and the constants do not depend on chi, which follows
     # chi' = sqrt(bzp) sqrt(1 - k2 sin^2 chi), k2 = bzm / bzp ~ 1e-2. Its uniform phase psi = chi - k2 sin(2 chi) / 8 (first order
     # in k2) advances by an amount that does not depend on chi_0, so chi_0 is corrected by a shift of psi_0: the error shrinks by

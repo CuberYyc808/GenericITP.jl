@@ -100,6 +100,7 @@ function trajectory_from_apocentre(M::ITPModel, y0; n_back::Integer=3)
     a = M.a
     F = forward_leg(M, y0)
     B = backward_leg(M, y0, n_back)
+    length(B.apocentres) >= n_back || error("the backward history reached $(length(B.apocentres)) of n_back = $n_back apocentres: going back in time the orbit gains energy and becomes unbound (E -> 1). The mass ratio mu = $(M.mu) is too large for this orbit: reduce mu or n_back.")
     H = handover(a, F.yLR, M.equatorial)
     λlast = isempty(F.pericentres) ? 0.0 : F.pericentres[end]
     shell(y) = abs(y[2]^2 - Rpot(a, y[6], y[7], y[8], y[1]))
@@ -147,6 +148,7 @@ Internal: the keyword `flux` replaces the flux model, for the regression tests a
 of the separatrix point (a, e, x), which also fixes the separatrix constants) and for the grid model `flux_grid(a, x)`.
 """
 function itp_trajectory(a, e, x, mu, U_a, chi_a; n_back::Integer=3, window=nothing, flux=LiveFlux(a, x))
+    e > 0 || throw(ArgumentError("e = $e: circular orbits (e = 0) start from the ISSO, use isso_trajectory(a, x, mu, chi_a)"))
     flux isa Union{FluxTable2D,LiveFlux} && (flux = with_unbound_e(flux, e))
     Es, Ls, Qs, ps = separatrix_constants(flux, a, e, x)
     _, ru = separatrix_energy(a, Ls, Qs, ps / (1 + e), Es)

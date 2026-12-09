@@ -202,6 +202,9 @@ end
 function norms(tb::LiveFlux, d, o, A, L)
     e = o === nothing ? tb.e_unbound : o.e; dx = _dx(tb, o, A, L); σ = live_sigma(d)
     u = e / tb.he; j = floor(Int, u); t = u - j
+    # the stencil needs the nodes up to (j + 2) h_e < 1: a larger e is an osculating orbit close to unbound (E -> 1), which
+    # the history of a highly eccentric orbit reaches when mu is large (E grows by O(mu) per cycle backwards)
+    (j + 2) * tb.he < 1 || throw(DomainError(e, "the osculating eccentricity reached e = $(round(e; digits=4)) (d = $(round(d; sigdigits=3))): the orbit is close to unbound, beyond the flux model (e < $(1 - 2tb.he)). The mass ratio is too large for this orbit: reduce mu or n_back."))
     c0 = _column(tb, j - 1, σ); c1 = _column(tb, j, σ); c2 = _column(tb, j + 1, σ); c3 = _column(tb, j + 2, σ)
     v = ntuple(k -> catmull_rom(c0[k], c1[k], c2[k], c3[k], t), 6)
     kR = e <= tb.e1 ? 0.0 : smoothstep((e - tb.e1) / (tb.e2 - tb.e1)) * (v[3] + v[6] * dx) / e^2

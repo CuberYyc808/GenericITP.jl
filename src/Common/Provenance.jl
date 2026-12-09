@@ -21,8 +21,13 @@ end
 function provenance()
     d = Dict{String,Any}("julia" => string(VERSION), "threads" => Threads.nthreads())
     for (name, mod) in (("GenericITP", @__MODULE__), ("GeneralizedSasakiNakamura", GSN), ("SpinWeightedSpheroidalHarmonics", SWSH), ("KerrGeodesics", KG))
-        path = pathof(mod); root = dirname(dirname(path))
-        info = Dict{String,Any}("path" => root, "version" => string(pkgversion(mod)))
+        # GenericITP itself by its source location: pathof and pkgversion are nothing when it is loaded with
+        # include("src/GenericITP.jl"); using .GenericITP
+        own = mod === @__MODULE__; p = own ? nothing : pathof(mod)
+        root = own ? normpath(joinpath(@__DIR__, "..", "..")) : p === nothing ? "" : dirname(dirname(p))
+        v = pkgversion(mod)
+        v === nothing && own && (v = get(TOML.parsefile(joinpath(root, "Project.toml")), "version", nothing))
+        info = Dict{String,Any}("path" => root, "version" => string(v))
         merge!(info, _git_info(root))
         d[name] = info
     end

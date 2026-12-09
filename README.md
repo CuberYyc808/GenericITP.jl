@@ -17,10 +17,17 @@ waveform $h_+$ it emits (bottom) with all the $\ell\le 4$ modes.
 
 Julia 1.12 or later is required.
 
+Until the package is registered, clone it (`git clone https://github.com/CuberYyc808/GenericITP.jl`) and in Julia
+
 ```julia
 using Pkg
-Pkg.add("GenericITP")
+Pkg.develop(path="GenericITP.jl")      # once registered: Pkg.add("GenericITP")
+Pkg.precompile()
 ```
+
+The first installation downloads and precompiles about 300 packages, which takes 5–10 minutes (longer on Windows). Run
+it in a terminal before opening the notebook: in Jupyter the first `using GenericITP` otherwise sits on this step with no
+output. After that the notebook runs in about 3 minutes on one core.
 
 ## Usage
 

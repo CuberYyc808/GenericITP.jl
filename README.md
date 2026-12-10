@@ -55,6 +55,22 @@ One CPU core, the $(2,2)$ mode:
 
 ## How to cite
 
+If you use GenericITP.jl, please cite
+
+Y. Yin and R. K. L. Lo, *Waveform Modeling of Generic Inspiral-Transition-to-Plunge into Kerr Black Holes*,
+[arXiv:2612.13827](https://arxiv.org/abs/2612.13827).
+
+```bibtex
+@article{Yin:2026itp,
+    author        = "Yin, Yucheng and Lo, Rico K. L.",
+    title         = "{Waveform Modeling of Generic Inspiral-Transition-to-Plunge into Kerr Black Holes}",
+    eprint        = "2612.13827",
+    archivePrefix = "arXiv",
+    primaryClass  = "gr-qc",
+    year          = "2026"
+}
+```
+
 ## License
 
 GenericITP.jl is released under the [MIT License](LICENSE).

@@ -51,6 +51,19 @@ an eccentric orbit and 20–120 s for an ISSO/ISCO plunge on one core (see [Accu
 
 ## Citing
 
-If you use GenericITP.jl, please cite the paper describing the ITP model and its numerics (in preparation) and the
+If you use GenericITP.jl, please cite the paper describing the ITP model and its numerics, Y. Yin and R. K. L. Lo,
+*Waveform Modeling of Generic Inspiral-Transition-to-Plunge into Kerr Black Holes*,
+[arXiv:2612.13827](https://arxiv.org/abs/2612.13827), and the
 packages it builds on: GeneralizedSasakiNakamura.jl ([arXiv:2306.16469](https://arxiv.org/abs/2306.16469)),
 SpinWeightedSpheroidalHarmonics.jl and KerrGeodesics.jl.
+
+```bibtex
+@article{Yin:2026itp,
+    author        = "Yin, Yucheng and Lo, Rico K. L.",
+    title         = "{Waveform Modeling of Generic Inspiral-Transition-to-Plunge into Kerr Black Holes}",
+    eprint        = "2612.13827",
+    archivePrefix = "arXiv",
+    primaryClass  = "gr-qc",
+    year          = "2026"
+}
+```

@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use GenericITP.jl, please cite the paper below."
+title: "GenericITP.jl"
+authors:
+  - family-names: Yin
+    given-names: Yucheng
+repository-code: "https://github.com/CuberYyc808/GenericITP.jl"
+license: MIT
+preferred-citation:
+  type: article
+  title: "Waveform Modeling of Generic Inspiral-Transition-to-Plunge into Kerr Black Holes"
+  authors:
+    - family-names: Yin
+      given-names: Yucheng
+    - family-names: Lo
+      given-names: Rico K. L.
+  year: 2026
+  identifiers:
+    - type: other
+      value: "arXiv:2612.13827"
+  url: "https://arxiv.org/abs/2612.13827"

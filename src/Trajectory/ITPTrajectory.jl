@@ -26,9 +26,17 @@ end
 lambda_horizon(T::ITPTrajectory) = T.λLR + (T.geodesic.lambdaH - T.λKG)
 lambda_past(T::ITPTrajectory) = T.λpast
 constants(T::ITPTrajectory) = (E=T.E, Lz=T.L, Q=T.Q)
-"Mino times where the source changes character (they become panel edges of the source nodes); apocentres are in T.info."
-landmarks(T::ITPTrajectory) = (reference=T.info["lambda_ref"], taper_start=T.λtaper, light_ring=T.λLR, horizon=lambda_horizon(T))
-"(E, Lz, Q) at Mino time λ: evolving under radiation reaction on the forced legs, the plunge constants beyond the light ring."
+"""
+    landmarks(T::ITPTrajectory) -> (reference, taper_start, handover, light_ring, horizon)
+
+Mino times where the source changes character (they become panel edges of the source nodes); apocentres are in T.info.
+`handover` is the end of the forced legs, where the trajectory joins the free plunge geodesic (r = r_LR of the separatrix
+constants). `light_ring` is the light ring of the final plunge constants, r = T.info["r_LR"]: the u_LR of the waveform
+(wf.times.u_LR) is its retarded time. The two differ by O(mu) (7e-4 M in r at mu = 1e-3, e = 0.9).
+"""
+landmarks(T::ITPTrajectory) = (reference=T.info["lambda_ref"], taper_start=T.λtaper, handover=T.λLR, light_ring=T.info["lambda_LR"],
+                               horizon=lambda_horizon(T))
+"(E, Lz, Q) at Mino time λ: evolving under radiation reaction on the forced legs, the plunge constants after the handover."
 function constants(T::ITPTrajectory, λ::Real)
     λ > T.λLR && return constants(T)
     y = (λ >= T.λsplit || T.backward === nothing) ? T.forward(λ) : T.backward(λ)
@@ -39,7 +47,15 @@ apocentres(T::ITPTrajectory) = T.info["apocentres"]
 "The anchor window (Dm, dE_minus, dE_plus) of a trajectory, to pass as `window` to `itp_trajectory` for other U_a or n_back."
 anchor_window(T::ITPTrajectory) = (Dm=T.info["Dm"], dE_minus=T.info["dE_minus"], dE_plus=T.info["dE_plus"])
 
+"""
+    lambda_at_radius(T::ITPTrajectory, r) -> lambda
+
+Mino time at radius r on the final infall: from the last apocentre (the anchor, lambda = 0) down to the horizon. Radii
+above the anchor apocentre or inside the horizon are refused.
+"""
 function lambda_at_radius(T::ITPTrajectory, r)
+    rtop = T.forward(T.λlast)[1]; rp = horizons(T.a)[1]
+    rp < r <= rtop || throw(DomainError(r, "r = $r is not on the final infall of the trajectory ($rp < r <= $rtop)"))
     r <= T.rLRstate && return T.λLR + (lambda_at_radius(T.geodesic, r) - T.λKG)
     lo, hi = T.λlast, T.λLR                  # final infall of the forward leg: r decreases monotonically
     for _ in 1:200
@@ -70,6 +86,9 @@ function _state(T::ITPTrajectory, y, λ)
 end
 
 function source_state(T::ITPTrajectory, λ::Real)
+    λH = lambda_horizon(T)
+    T.λpast - 8eps(abs(T.λpast)) <= λ <= λH + 8eps(λH) ||
+        throw(DomainError(λ, "lambda = $λ is outside the trajectory [lambda_past, lambda_H] = [$(T.λpast), $λH]"))
     if λ > T.λLR
         # on the geodesic, measured from the horizon end so that nodes at lambda_H - e^s never round past it
         gap = lambda_horizon(T) - λ
@@ -147,8 +166,17 @@ separatrix crossing and the run times (`seconds_window`, `seconds_legs`).
 Internal: the keyword `flux` replaces the flux model, for the regression tests against the production code (a `FluxTable`
 of the separatrix point (a, e, x), which also fixes the separatrix constants) and for the grid model `flux_grid(a, x)`.
 """
-function itp_trajectory(a, e, x, mu, U_a, chi_a; n_back::Integer=3, window=nothing, flux=LiveFlux(a, x))
+function itp_trajectory(a, e, x, mu, U_a, chi_a; n_back::Integer=3, window=nothing, flux=nothing)
     e > 0 || throw(ArgumentError("e = $e: circular orbits (e = 0) start from the ISSO, use isso_trajectory(a, x, mu, chi_a)"))
+    e < 1 || throw(ArgumentError("e = $e: the separatrix orbit must be bound, 0 < e < 1"))
+    0 <= a < 1 || throw(ArgumentError("a = $a: the spin must satisfy 0 <= a < 1 (x < 0 for retrograde orbits)"))
+    -1 <= x <= 1 || throw(ArgumentError("x = $x: the inclination x = cos(iota) must satisfy -1 <= x <= 1"))
+    mu > 0 || throw(ArgumentError("mu = $mu: the mass ratio must be positive"))
+    0 < U_a < 1 || throw(ArgumentError("U_a = $U_a: the phase of the last radial cycle must satisfy 0 < U_a < 1"))
+    if flux === nothing                           # the default: the publication table, checked before any lookup
+        check_coverage(default_fluxes(), a, e, x)
+        flux = LiveFlux(a, x)
+    end
     flux isa Union{FluxTable2D,LiveFlux} && (flux = with_unbound_e(flux, e))
     Es, Ls, Qs, ps = separatrix_constants(flux, a, e, x)
     _, ru = separatrix_energy(a, Ls, Qs, ps / (1 + e), Es)
@@ -159,6 +187,10 @@ function itp_trajectory(a, e, x, mu, U_a, chi_a; n_back::Integer=3, window=nothi
     (Ls < 0 && r0 > rLR) && error("near-polar retrograde orbit: dR/dLz vanishes at r = $(round(r0; digits=3)) > r_LR = $(round(rLR; digits=3)), where the mass-shell equation for Lz' (Eq. 21) is singular; not covered by the model")
     M = ITPModel(a, Float64(mu), flux, flux.equatorial, ru, rLR, (rLR + ru) / 2, horizons(a)[1], Es, Ls, Qs)
     t0 = time(); w = window === nothing ? anchor_window(M, chi_a) : window; tw = time() - t0
+    # Algorithm 1 gives a window one cycle of drift wide, nearly centred on dE = 0; anything else (the hover region of the
+    # tests, e.g. the corner a = 0.99, e = 0.9 of the table) is not a valid window
+    -w.Dm < w.dE_minus < 0 < w.dE_plus < w.Dm || error("anchor window (Dm, dE_minus, dE_plus) = ($(w.Dm), $(w.dE_minus), $(w.dE_plus)) " *
+        "fails -Dm < dE_minus < 0 < dE_plus < Dm: the window search did not converge for this (a, e, x, mu); not covered")
     dEa = anchor_offset(w, U_a)
     t0 = time(); T = trajectory_from_apocentre(M, anchor_state(M, dEa, chi_a); n_back=n_back)
     merge!(T.info, Dict{String,Any}("e" => e, "x" => x, "U_a" => U_a, "chi_a" => chi_a, "p_s" => ps,

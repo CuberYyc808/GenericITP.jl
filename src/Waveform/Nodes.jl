@@ -41,6 +41,9 @@ end
 
 Base.length(nd::SourceNodes) = length(nd.lambda)
 
+# landmarks as panel edges; the light ring of the plunge constants is not an edge (the source is smooth there), only the handover
+_panel_landmarks(T) = [v for (k, v) in pairs(landmarks(T)) if k !== :light_ring]
+
 function source_nodes(T::AbstractSourceTrajectory, W::WindowSpec, cfg::SourceConfig=SourceConfig(); extra_landmarks=Float64[], threaded=(T isa GeodesicTrajectory))
     gx, gw = gausslegendre(cfg.npan); λH = lambda_horizon(T); a = _spin(T)
     λs = W.start; λcut = λH - cfg.lambda_c_offset
@@ -64,7 +67,7 @@ function source_nodes(T::AbstractSourceTrajectory, W::WindowSpec, cfg::SourceCon
         tab[i-1] + (Ptar - P[i-1]) / (P[i] - P[i-1]) * (tab[i] - tab[i-1])
     end
     edges = [λs; [lam_of_P(P[end] * k / np) for k in 1:np-1]; λcut]
-    marks = [W.lambda_rel, W.center, W.l01, W.l99, collect(values(landmarks(T)))..., extra_landmarks...]
+    marks = [W.lambda_rel, W.center, W.l01, W.l99, _panel_landmarks(T)..., extra_landmarks...]
     for x in marks; λs < x < λcut && push!(edges, x); end
     sort!(unique!(edges))
     λn = Float64[]; wn = Float64[]; reg = Int8[]

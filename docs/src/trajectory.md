@@ -59,5 +59,31 @@ added with the keyword `e`.
   vanishes at ``r_0 = 2 - 2aE/L_z`` on the trajectory. Covered: ``x \le -0.05, -0.15, -0.25, -0.33, -0.40, -0.43`` for
   ``a = 0.1, 0.3, 0.5, 0.7, 0.9, 0.99``. `itp_trajectory` stops with an error outside.
 - Tested for ``10^{-7} \le \mu \le 10^{-3}``.
-- The flux table ends at ``e = 0.9`` and ``a = 0.99``; ``x = 0`` is not in it. At its corner ``a = 0.99, e = 0.9,
-  x = 0.7`` the window search fails.
+- The flux table ends at ``e = 0.9`` and ``a = 0.99``, and covers ``|x| \ge 0.0047``; ``x = 0`` is not in it.
+  `itp_trajectory` refuses points outside the table before any lookup or integration (`DomainError`), and
+  `separatrix_fluxes` does not extrapolate.
+- Inputs are checked on entry: ``0 \le a < 1``, ``0 < e < 1``, ``-1 \le x \le 1``, ``\mu > 0``, ``0 < U_a < 1``
+  (`ArgumentError`).
+- The anchor window must satisfy ``-D_m < \delta E_- < 0 < \delta E_+ < D_m`` (Algorithm 1 gives a window one cycle of
+  drift wide, nearly centred on zero); otherwise `itp_trajectory` stops with an error. This happens at the table corner
+  ``a = 0.99, e = 0.9, x = 0.7``, where the window tests hover on the unstable orbit. A leg of the trajectory that needs
+  more than ``10^6`` steps (about 1 GB; normal legs take ``10^3``–``10^4``) also stops with an error.
+- [`source_state`](@ref) and [`lambda_at_radius`](@ref) refuse Mino times outside ``[\lambda_{\rm past}, \lambda_H]``
+  and radii outside the final infall (`DomainError`).
+
+## Landmarks: hand-over and light ring
+
+[`landmarks`](@ref)`(T)` gives `reference` (the anchor, ``\lambda = 0``), `taper_start`, `handover`, `light_ring` and
+`horizon`. `handover` ends the forced legs: the trajectory joins the plunge geodesic at ``r_{\rm LR}`` of the separatrix
+constants. `light_ring` is the light ring of the final plunge constants, ``r =`` `T.info["r_LR"]`; the waveform's
+``u_{\rm LR}`` (`wf.times.u_LR`) is its retarded time, so align plots and ringdown fits with `landmarks(T).light_ring`.
+The two radii differ at ``O(\mu)`` (``7\times10^{-4}\,M`` at ``\mu = 10^{-3}, e = 0.9``).
+
+## Four-velocity on the forced legs
+
+On the forced legs the polar motion is ``\cos\theta = \sqrt{z_-(E, L_z, Q)}\,\sin\chi`` with the geodesic rate
+``\chi'`` at the evolving constants. [`source_state`](@ref) returns ``u^\theta = d\theta/d\lambda / \Sigma`` of this
+curve, which includes the drift of the amplitude ``\sqrt{z_-}``, so it is the velocity of the trajectory the source
+integrates over (``\theta`` from finite differences agrees with it). The normalization ``u\cdot u = -1`` then holds up
+to ``O(\mu)``: ``|u\cdot u + 1| \approx 3\times10^{-5}`` at ``\mu = 10^{-3}`` and linear in ``\mu``, against
+``10^{-14}`` on the free plunge. This is the order of the model's own radiation-reaction terms and is kept on purpose.

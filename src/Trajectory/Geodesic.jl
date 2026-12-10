@@ -43,11 +43,15 @@ lambda_horizon(g::GeodesicTrajectory) = g.lambdaH
 lambda_past(g::GeodesicTrajectory) = -g.lambdaH
 constants(g::GeodesicTrajectory) = (E=g.E, Lz=g.L, Q=g.Q)
 landmarks(g::GeodesicTrajectory) = (turning_point=0.0, horizon=g.lambdaH)
-"Mino time lambda >= 0 (infalling leg) at radius r."
-lambda_at_radius(g::GeodesicTrajectory, r) = g.member.Trajectory.lambda_of_radius(r)
+"Mino time lambda >= 0 (infalling leg) at radius r, between the radial turning point and the horizon."
+function lambda_at_radius(g::GeodesicTrajectory, r)
+    rtop = g.member.Trajectory.r(0.0)
+    g.rplus < r <= rtop * (1 + 1e-12) || throw(DomainError(r, "r = $r is not on the geodesic's infall ($(g.rplus) < r <= $rtop)"))
+    g.member.Trajectory.lambda_of_radius(r)
+end
 
 function source_state(g::GeodesicTrajectory, λ::Real)
-    q = abs(Float64(λ)); q < g.lambdaH || error("lambda = $λ beyond the horizon (lambda_H = $(g.lambdaH))")
+    q = abs(Float64(λ)); q < g.lambdaH || throw(DomainError(λ, "lambda = $λ is outside the geodesic (-lambda_H, lambda_H), lambda_H = $(g.lambdaH)"))
     T = g.member.Trajectory; V = g.member.Velocity
     st = KG.horizon_relative_state(g.coords, q)
     if st === nothing

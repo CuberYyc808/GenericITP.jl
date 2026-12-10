@@ -24,6 +24,13 @@ jobs:
           - ubuntu-latest
         arch:
           - x64
+        include:
+          - version: '1'
+            os: macos-latest
+            arch: aarch64
+          - version: '1'
+            os: windows-latest
+            arch: x64
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v2
@@ -33,3 +40,6 @@ jobs:
       - uses: julia-actions/cache@v2
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
+      - name: Load from a clone with include (the notebook route)
+        run: julia --project=. -e 'include("src/GenericITP.jl"); using .GenericITP; T = itp_trajectory(0.9, 0.6, 0.5, 1e-5, 0.5, 1.0; n_back=1); println(keys(provenance()), " ", landmarks(T).light_ring)'
+        shell: bash

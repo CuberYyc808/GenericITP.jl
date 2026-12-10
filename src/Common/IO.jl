@@ -21,12 +21,30 @@ end
     save_result(path, res::ITPWaveform; extra=Dict(), trajectory=true)
 
 Write the trajectory parameters, configs, provenance, key times, timings and, per mode, the sampled spectrum (omega, H, Z, noise),
-the panel summary, the log and the waveform. Written to `path.writing` and renamed at the end.
+the panel summary, the log and the waveform, and `meta/status` (wf.status). Written to `path.writing` and renamed at the end;
+if the write fails the temporary file is removed.
 """
 function save_result(path::AbstractString, res::ITPWaveform; extra=Dict{String,Any}(), trajectory=true)
     tmp = path * ".writing"
+    try
+        _write_result(tmp, res, extra, trajectory)
+    catch
+        rm(tmp; force=true)                 # no half-written file is left behind
+        rethrow()
+    end
+    mv(tmp, path; force=true)
+    path
+end
+
+# what describes a trajectory in the file: the info of an ITP trajectory, the constants of a geodesic
+trajectory_info(T::ITPTrajectory) = T.info
+trajectory_info(T::AbstractSourceTrajectory) = Dict{String,Any}("type" => string(nameof(typeof(T))), "a" => T.a,
+    (string(k) => v for (k, v) in pairs(constants(T)))...)
+
+function _write_result(tmp, res::ITPWaveform, extra, trajectory)
     HDF5.h5open(tmp, "w") do f
-        f["meta/trajectory_toml"] = _toml(res.trajectory.info)
+        f["meta/status"] = string(res.status)
+        f["meta/trajectory_toml"] = _toml(trajectory_info(res.trajectory))
         f["meta/window_toml"] = _toml(res.window)
         f["meta/configs_toml"] = _toml(Dict("window" => res.configs.window, "source" => res.configs.source, "conv" => _conv_dict(res.configs.conv),
             "spec" => res.configs.spec, "ift" => _ift_dict(res.configs.ift), "segments" => res.configs.segments))
@@ -63,8 +81,6 @@ function save_result(path::AbstractString, res::ITPWaveform; extra=Dict{String,A
             end
         end
     end
-    mv(tmp, path; force=true)
-    path
 end
 
 _conv_dict(c::ConvolutionConfig) = Dict(string(f) => (f === :yopts ? string(getfield(c, f)) : getfield(c, f)) for f in fieldnames(ConvolutionConfig))

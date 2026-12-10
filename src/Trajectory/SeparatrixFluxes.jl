@@ -105,6 +105,23 @@ const _FLUXES = Ref{Union{Nothing,SeparatrixFluxes}}(nothing)
 "The publication flux table (separatrix_fluxes.csv), read once per session."
 default_fluxes() = (_FLUXES[] === nothing && (_FLUXES[] = SeparatrixFluxes()); _FLUXES[]::SeparatrixFluxes)
 
+"""
+    check_coverage(S::SeparatrixFluxes, a, e, x)
+
+Stops with an error before any table lookup or integration when (a, e, x) lies outside the flux table: a above its
+largest spin, e above its largest eccentricity, or |x| below its smallest inclination on the branch of x (x = 0, the
+polar orbit, is not in the table).
+"""
+function check_coverage(S::SeparatrixFluxes, a, e, x)
+    amax = maximum(maximum(keys(S.data[br])) for br in ('P', 'R'))
+    emax = maximum(maximum(keys(cell)) for br in ('P', 'R') for A in values(S.data[br]) for cell in values(A))
+    xP = minimum(minimum(keys(A)) for A in values(S.data['P'])); xR = maximum(maximum(keys(A)) for A in values(S.data['R']))
+    a <= amax || throw(DomainError(a, "a = $a is outside the flux table (a <= $amax)"))
+    e <= emax || throw(DomainError(e, "e = $e is outside the flux table (e <= $emax)"))
+    (x >= xP || x <= xR) || throw(DomainError(x, "x = $x is outside the flux table: near-polar orbits are not covered (x >= $xP prograde, x <= $xR retrograde)"))
+    nothing
+end
+
 # d direction at one grid point
 _flux_d(V::Vector{NTuple{3,Float64}}, d) = d <= 0 ? V[1] : ntuple(i -> D_PATCHES(d_coordinate(d), j -> V[j][i]), 3)
 
@@ -140,9 +157,18 @@ end
 """
     separatrix_fluxes(S, a, e, x, d) -> (Edot, Ldot, Qdot)
 
-Orbit-averaged fluxes at separatrix distance d >= 0 (d = 0: unstable spherical orbit), order d -> e -> x -> a.
+Orbit-averaged fluxes at separatrix distance d >= 0 (d = 0: unstable spherical orbit), order d -> e -> x -> a. Points
+outside the table (a, e, |x| or d beyond its nodes, `check_coverage`) are refused: the table is not extrapolated.
+
+Accuracy against 400 direct GSN points off the grid (test/full): Edot median 3e-5, 90% below 1e-4 (relative). Ldot and
+Qdot pass through zero (Ldot near polar retrograde orbits, Qdot at x = +-1), where a relative error means little: they
+are measured against the flux scale |Edot| + |Ldot|: median 2e-5, 90% below 3e-4. The largest errors (up to 8% of the
+scale) are at near-polar retrograde points, |x| < 0.11, which itp_trajectory does not reach (docs: Range of validity);
+e.g. V259 (a = 0.65, e = 0.63, x = -0.11) has Ldot -2.16e-4 from the table and -1.16e-4 from GSN, 86% relative.
 """
 function separatrix_fluxes(S::SeparatrixFluxes, a, e, x, d)
+    check_coverage(S, a, e, x)
+    0 <= d <= D_NODES[end] || throw(DomainError(d, "d = $d is outside the flux table (0 <= d <= $(D_NODES[end]))"))
     br = x >= 0 ? 'P' : 'R'
     atx(b, aa, xx) = (C = S.data[b][aa][xx]; es = sort(collect(keys(C)));
                       _flux_e(es, [C[ee][1] for ee in es], [_flux_d(C[ee], d) for ee in es], e, d))

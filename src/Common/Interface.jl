@@ -6,7 +6,7 @@
 #   lambda_horizon(T)   -> Mino time of the future-horizon crossing (the source integral ends there)
 #   lambda_past(T)      -> earliest Mino time at which source_state is defined
 #   constants(T)        -> (E, Lz, Q) of the final plunge geodesic
-#   landmarks(T)        -> NamedTuple of named Mino times (release, light ring, freeze, ...)
+#   landmarks(T)        -> NamedTuple of named Mino times (reference, handover, light ring, horizon, ...)
 # Conventions (as V5): v = t + r* and psi = phi + a/(r+ - r-) ln((r - r+)/(r - r-)) vanish on the future horizon, which fixes
 # the retarded-time origin u = v - 2 r* and the azimuthal origin of the waveform.
 

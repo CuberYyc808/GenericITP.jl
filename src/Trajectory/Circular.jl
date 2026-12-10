@@ -180,6 +180,7 @@ function circular_run(M, λ0, y0, rI)
                                _cb((u, t, i) -> u[2], nothing, apocentre!))
     z0 = copy(y0); z0[6] -= C0[1]; z0[7] -= C0[2]; z0[8] -= C0[3]
     sol = DE.solve(DE.ODEProblem(rhs!, z0, (λ0, λ0 + 100abs(λ0)), M), DE.Vern9(); SOLVER..., callback=callbacks, dense=true)
+    _check_leg(sol, M)
     yL = sol.u[end] .+ [0, 0, 0, 0, 0, C0[1], C0[2], C0[3]]
     (sol=M isa CircularDeviation ? ShiftedSolution(sol, C0) : sol, crossings=crossings, apocentres=apocentres, λtaper=λtaper[],
      λL=sol.t[end], yL=yL)
@@ -217,6 +218,10 @@ profiles and norms, so that the two branches share their flux model; without it 
 rates are the constant ISSO fluxes (Ori-Thorne).
 """
 function isso_trajectory(a, x, mu, chi_a; e=0.0, phase=0.0, isso::ISSOData=isso_data_cached(a, x), L0=-60.0, flux=nothing)
+    0 <= a < 1 || throw(ArgumentError("a = $a: the spin must satisfy 0 <= a < 1 (x < 0 for retrograde orbits)"))
+    -1 <= x <= 1 || throw(ArgumentError("x = $x: the inclination x = cos(iota) must satisfy -1 <= x <= 1"))
+    mu > 0 || throw(ArgumentError("mu = $mu: the mass ratio must be positive"))
+    e >= 0 || throw(ArgumentError("e = $e: the eccentricity of the start state must be >= 0"))
     I = isso; eq = abs(x) == 1
     rLR = photon_ring_radius(a, I.L, I.Q)
     C = CircularModel(a, Float64(mu), eq, I.kE, I.kL, I.kQ, I.rI, rLR, (I.rI + rLR) / 2, horizons(a)[1])

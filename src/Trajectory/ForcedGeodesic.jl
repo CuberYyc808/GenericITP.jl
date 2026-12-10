@@ -62,11 +62,17 @@ end
 # steps for the prograde ISCO of a = 0.9 and ran out of memory with the dense output); 100x tighter moves the a = 0.9 ISCO
 # tail amplitude by <= 8e-5. More accuracy needs a wider float type (Double64), not a smaller reltol. The circular history is
 # integrated in deviation variables (Circular.jl), where 1e-13 already gives a rounding floor of ~1e-10 M in t_LR.
-const SOLVER = (reltol=1e-13, abstol=1e-14, maxiters=10^8)
+# maxiters: a leg of a trajectory takes ~1e3-1e4 steps (12000 for a backward history of 9 cycles at e = 0.05); 1e6 dense Vern9
+# steps hold ~1 GB, so a leg that needs more hovers on the unstable orbit and is stopped with an error (_check_leg)
+const SOLVER = (reltol=1e-13, abstol=1e-14, maxiters=10^6)
 # A test of the anchor window search (stop_at_pericentre) takes ~1e3 steps (1e4 at mu = 1e-3, 1e5 at e = 0.6, mu = 1e-2). More than WINDOW_MAXITERS
 # means that it hovers on the unstable orbit and chatters between bound and plunging (the hover region, B_c/Dm ~ mu, is no
 # longer small: mu too large), where the search would run for hours.
 const WINDOW_MAXITERS = 10^6
+function _check_leg(sol, M)
+    sol.retcode == DE.ReturnCode.MaxIters && error("trajectory leg: more than $(SOLVER.maxiters) steps without reaching r_LR or the end of the history: the orbit hovers on the unstable orbit (mu = $(hasproperty(M, :mu) ? M.mu : "?")); the anchor window is not reliable here. Reduce mu, or this corner of (a, e, x) is not covered.")
+    sol
+end
 function _check_window_test(sol, M)
     sol.retcode == DE.ReturnCode.MaxIters && error("anchor window search: a test hovers on the unstable orbit for more than $WINDOW_MAXITERS steps without turning or passing the barrier. At mu = $(M.mu) the hover region of the window search is no longer small: reduce mu.")
     sol
@@ -97,7 +103,7 @@ function forward_leg(M::ITPModel, y0; stop_at_pericentre=false, dense=true)
     stop_at_pericentre && (callbacks = DE.CallbackSet(callbacks, _cb((u, t, i) -> Rr(M.a, u[6], u[7], u[8], u[1]), barrier!, barrier!)))
     sol = DE.solve(DE.ODEProblem(rhs!, copy(y0), (0.0, 20000.0), M), DE.Vern9(); SOLVER..., callback=callbacks, dense=dense,
                    maxiters=stop_at_pericentre ? WINDOW_MAXITERS : SOLVER.maxiters)
-    stop_at_pericentre && _check_window_test(sol, M)
+    stop_at_pericentre ? _check_window_test(sol, M) : _check_leg(sol, M)
     (sol=sol, pericentres=pericentres, apocentres=apocentres, λtaper=λtaper[], λLR=sol.t[end], yLR=sol.u[end], barrier=λbarrier[])
 end
 
@@ -136,6 +142,6 @@ function backward_leg(M::ITPModel, y0, n_apo; stop_at_pericentre=false, dense=tr
                                      DE.CallbackSet(turns)
     sol = DE.solve(DE.ODEProblem(rhs!, copy(y0), (0.0, -20000.0), M), DE.Vern9(); SOLVER..., callback=callbacks, dense=dense,
                    maxiters=stop_at_pericentre ? WINDOW_MAXITERS : SOLVER.maxiters)
-    stop_at_pericentre && _check_window_test(sol, M)
+    stop_at_pericentre ? _check_window_test(sol, M) : _check_leg(sol, M)
     (sol=sol, apocentres=apocentres, pericentres=pericentres, barrier=λbarrier[])
 end

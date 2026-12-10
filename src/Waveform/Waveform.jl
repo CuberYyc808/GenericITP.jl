@@ -21,6 +21,7 @@ struct ITPWaveform
     u::Vector{Float64}                 # retarded-time grid shared by all modes
     hmodes::Vector{Vector{ComplexF64}} # r h_lm(u)/mu at the observer, in the order of `modes` (empty if that mode failed)
     h::Vector{ComplexF64}              # sum of the modes: r (h_+ - i h_x)/mu at the observer
+    status::Symbol                     # :complete (every mode has a waveform), :partial (some failed, allow_failed=true), :spectra (waveform=false)
 end
 
 """
@@ -39,6 +40,25 @@ function default_window(T::ITPTrajectory)
     end
     A[2], WindowConfig(extension_angle=nothing, extension_t=0.9 * (tof(A[2]) - tof(A[1])), past_margin=0.0)
 end
+
+"""
+    default_window(g::GeodesicTrajectory) -> (lambda_rel, WindowConfig)
+
+A geodesic plunge (`plunge_geodesic`, `GeodesicTrajectory`) has no history: the source is fully on from its radial turning
+point (lambda = 0), with the default ramp (10 degrees of angular distance) on the geodesic's continuation before it.
+"""
+default_window(::GeodesicTrajectory) = (0.0, WindowConfig())
+default_window(T::AbstractSourceTrajectory) = error("no default turn-on for a $(nameof(typeof(T))): give lambda_rel and window")
+
+"Mino time of the light ring of the trajectory (the end of the source integral's bulk)."
+light_ring_lambda(T::ITPTrajectory) = T.info["lambda_LR"]
+function light_ring_lambda(g::GeodesicTrajectory)
+    rLR = photon_ring_radius(g.a, g.L, g.Q)
+    source_state(g, 0.0).r > rLR || error("the geodesic turns at r = $(source_state(g, 0.0).r) inside its light ring r_LR = $rLR")
+    lambda_at_radius(g, rLR)
+end
+
+turn_on_lambda(T::AbstractSourceTrajectory, k) = error("turn_on counts cycles of a history; a $(nameof(typeof(T))) has none: give lambda_rel and window")
 
 """
     turn_on_lambda(T::ITPTrajectory, k) -> lambda
@@ -65,6 +85,17 @@ function turn_on_lambda(T::ITPTrajectory, k)
     f == 0 ? A[end-i] : (1 - f) * A[end-i] + f * A[end-i-1]
 end
 
+"Modes must be distinct integer pairs (l, m) with l >= max(2, |s|) and |m| <= l."
+function check_modes(modes, s)
+    isempty(modes) && throw(ArgumentError("modes is empty"))
+    for (l, m) in modes
+        (l isa Integer && m isa Integer) || throw(ArgumentError("mode ($l, $m): l and m must be integers"))
+        l >= max(2, abs(s)) && abs(m) <= l || throw(ArgumentError("mode ($l, $m): need l >= $(max(2, abs(s))) and |m| <= l"))
+    end
+    allunique(Tuple.(modes)) || throw(ArgumentError("modes $modes: each (l, m) may appear only once (a repeated mode would be summed twice into wf.h)"))
+    nothing
+end
+
 """
     itp_waveform(T; modes=[(2,2)], obs=(pi/2, 0), turn_on=nothing, ift=IFTConfig(), spec=SpectrumConfig(), ...)
 
@@ -72,6 +103,9 @@ Waveform modes r h_lm(u)/mu of the trajectory at the observer direction obs = (t
 H = -2 S_lm(theta_obs) e^{i m phi_obs} Z / omega^2 and h_lm = int H e^{-i omega u} domega. The result has `wf.u` (retarded time),
 `wf.hmodes[k]` (the k-th requested mode) and their sum `wf.h` = r (h_+ - i h_x)/mu; `wf.modes` keeps the spectra and
 diagnostics per mode and `wf.times` the retarded times u_start (source start), u_release (window fully on) and u_LR.
+Modes must be distinct with l >= 2 and |m| <= l. If the spectrum of a mode fails, `itp_waveform` stops with an error;
+`allow_failed = true` keeps the other modes and sets `wf.status = :partial` (`:complete` when every mode has a waveform,
+`:spectra` with `waveform = false`). A progress line is printed every minute of a long mode (`SpectrumConfig(progress=...)`).
 
 Turn-on of the source, Eq. (numerics_switch_on). `turn_on = (k_start, k_full)`: the erfc window rises from eps = 1e-12 at
 `k_start` cycles before the reference point of the trajectory to 1 - eps at `k_full` cycles before it (`turn_on_lambda`:
@@ -92,9 +126,13 @@ the earlier versions; the default sums the lower frequencies on coarser sets, `c
 function itp_waveform(T::AbstractSourceTrajectory; modes=[(2, 2)], obs=(pi / 2, 0.0), s::Int=-2, turn_on=nothing, lambda_rel=nothing,
         window=nothing, source::SourceConfig=SourceConfig(), conv::ConvolutionConfig=ConvolutionConfig(), spec::SpectrumConfig=SpectrumConfig(),
         ift::IFTConfig=IFTConfig(), segments::SegmentConfig=SegmentConfig(),
-        source_check_omegas=(0.05, 0.2, 0.5, 1.2, -0.5), waveform::Bool=true)
+        source_check_omegas=(0.05, 0.2, 0.5, 1.2, -0.5), waveform::Bool=true, allow_failed::Bool=false)
+    check_modes(modes, s)
+    all(isfinite, obs) || throw(ArgumentError("obs = $obs: the observer angles must be finite"))
+    ift.u_grid === nothing || (all(isfinite, ift.u_grid) && issorted(ift.u_grid) && !isempty(ift.u_grid)) ||
+        throw(ArgumentError("u_grid must be a non-empty, sorted grid of finite retarded times"))
     conv = with(conv; theta_obs=Float64(obs[1]), phi_obs=Float64(obs[2]))
-    λLR = T.info["lambda_LR"]
+    λLR = light_ring_lambda(T)
     timings = Dict{String,Float64}()
     mmax = maximum(abs(m) for (l, m) in modes)
     scfg = with(source; mmax=max(source.mmax, mmax), wband=max(source.wband, spec.omega_max))   # nodes resolve every sampled omega
@@ -144,7 +182,14 @@ function itp_waveform(T::AbstractSourceTrajectory; modes=[(2, 2)], obs=(pi / 2, 
         end
         push!(results, ModeResult(s, l, m, R, wf, chk))
     end
+    failed = [(R.l, R.m) for R in results if R.spectrum.status === :failed]
+    if !isempty(failed) && !allow_failed
+        R = results[findfirst(R -> R.spectrum.status === :failed, results)].spectrum
+        error("itp_waveform: the spectrum of mode(s) $failed failed ($(isempty(R.log) ? "" : R.log[end])). " *
+              "Pass allow_failed=true to keep the other modes (wf.status = :partial, the sum wf.h then lacks the failed modes).")
+    end
     hmodes = [R.waveform === nothing ? ComplexF64[] : R.waveform.h for R in results]
+    status = !waveform ? :spectra : isempty(failed) ? :complete : :partial
     ITPWaveform(T, W, nd, times, results, sg, (window=wcfg, source=scfg, conv=conv, spec=spec, ift=ift, segments=segments),
-                timings, provenance(), u, hmodes, sum((hk for hk in hmodes if !isempty(hk)); init=zeros(ComplexF64, length(u))))
+                timings, provenance(), u, hmodes, sum((hk for hk in hmodes if !isempty(hk)); init=zeros(ComplexF64, length(u))), status)
 end

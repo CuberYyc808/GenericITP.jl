@@ -31,6 +31,7 @@ Base.@kwdef struct SpectrumConfig
     du_check::Float64 = 2.0
     max_evals::Int = 200000              # soft budget of new real-frequency evaluations
     max_seconds::Float64 = Inf           # soft wall-time budget of the sampler
+    progress::Float64 = 60.0             # print a progress line at most every `progress` seconds of a mode (Inf: silent)
     verbose::Bool = false
 end
 
@@ -53,9 +54,25 @@ mutable struct SpectrumState{F}
     max_seconds::Float64
     t0::Float64
     exhausted::Bool       # a soft budget was reached: no further refinement, the sampler finishes with what it has
+    progress::Float64; tprint::Float64; label::String
 end
-SpectrumState(evalH, us, ue; max_evals=30000, max_seconds=Inf, tau0=[(us + ue) / 2], L=(ue - us) / 2) =
-    SpectrumState(evalH, collect(Float64, tau0), Float64(L), us, ue, 0.0, Dict{Float64,ModeAmplitude}(), FrequencyFailure[], 0, 0.0, String[], max_evals, max_seconds, time(), false)
+SpectrumState(evalH, us, ue; max_evals=30000, max_seconds=Inf, tau0=[(us + ue) / 2], L=(ue - us) / 2, progress=Inf, label="") =
+    SpectrumState(evalH, collect(Float64, tau0), Float64(L), us, ue, 0.0, Dict{Float64,ModeAmplitude}(), FrequencyFailure[], 0, 0.0, String[], max_evals, max_seconds,
+                  time(), false, Float64(progress), time(), String(label))
+
+# a progress line every S.progress seconds, and a note on any single batch of frequencies slower than that
+function _progress(S::SpectrumState, todo, dt)
+    isfinite(S.progress) || return
+    if dt >= S.progress
+        msg = @sprintf("%s: %d frequencies took %.0f s (omega in [%.4g, %.4g])", S.label, length(todo), dt, minimum(todo), maximum(todo))
+        push!(S.log, msg); println("  GenericITP spectrum ", msg); flush(stdout)
+    end
+    if time() - S.tprint >= S.progress
+        wmax = isempty(S.cache) ? 0.0 : maximum(abs, keys(S.cache))
+        @printf("  GenericITP spectrum %s: %d frequencies, |omega| up to %.3g, %.0f s\n", S.label, S.neval, wmax, time() - S.t0); flush(stdout)
+        S.tprint = time()
+    end
+end
 ncomp(S::SpectrumState) = length(S.tau0)
 
 function _check_budget!(S::SpectrumState)
@@ -82,6 +99,7 @@ function _getH(S::SpectrumState, ws)
             end
         end
         S.neval += length(todo); S.teval += time() - t0
+        _progress(S, todo, time() - t0)
         isempty(bad) || (append!(S.failures, bad); throw(bad[1]))
     end
     K = ncomp(S)
@@ -362,7 +380,8 @@ function adaptive_spectrum(evalH, us, ue, u_lo, u_hi; cfg::SpectrumConfig=Spectr
         segments::Union{Nothing,SourceSegments}=nothing)
     cfg.accept in (:subset, :double) || error("SpectrumConfig.accept must be :subset or :double")
     tau0, hw = segment_layout(segments, us, ue)
-    t0 = time(); S = SpectrumState(evalH, us, ue; max_evals=cfg.max_evals, max_seconds=cfg.max_seconds, tau0=tau0, L=maximum(hw))
+    t0 = time(); S = SpectrumState(evalH, us, ue; max_evals=cfg.max_evals, max_seconds=cfg.max_seconds, tau0=tau0, L=maximum(hw),
+                                    progress=cfg.progress, label="(s,l,m) = ($s,$l,$m)")
     try
         P = _march_out(S, cfg, +1, u_lo, u_hi); M = _march_out(S, cfg, -1, u_lo, u_hi; other=P.habs)
         uchk = collect(u_lo:cfg.du_check:u_hi)

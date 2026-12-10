@@ -33,7 +33,7 @@ using GenericITP
 
 T = itp_trajectory(0.9, 0.85, 0.5, 1e-5, 0.2, pi/3)   # (a, e, x, mu, U_a, chi_a)
 crossing(T).scenario                                  # :ingoing or :outgoing separatrix crossing
-landmarks(T)                                          # Mino times of the anchor, the light ring, the horizon
+landmarks(T)                                          # Mino times of the anchor, the handover, the light ring, the horizon
 source_state(T, 5.0)                                  # r, theta, t, phi, v, psi, ... at Mino time 5
 
 wf = itp_waveform(T; modes=[(2, 2), (3, 3)])          # observer edge-on by default

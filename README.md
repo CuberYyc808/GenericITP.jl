@@ -4,7 +4,7 @@
 [![Documentation](https://img.shields.io/badge/docs-dev-blue.svg)](https://CuberYyc808.github.io/GenericITP.jl/dev/)
 
 GenericITP.jl computes the inspiral–transition-to–plunge (ITP) trajectory of a point particle into a Kerr black hole on a generic
-(eccentric and inclined) orbit, and the gravitational waves it emits. The trajectory is a forced geodesic driven by instantaneous fluxes. The package is based on [KerrGeodesics.jl]([https://github.com/ricokaloklo/KerrGeodesics.jl](https://github.com/CuberYyc808/KerrGeodesics.jl)), which is used to compute the geodesic trajectories. The waveform computation uses [GeneralizedSasakiNakamura.jl](https://github.com/ricokaloklo/GeneralizedSasakiNakamura.jl) for the radial functions and [SpinWeightedSpheroidalHarmonics.jl](https://github.com/ricokaloklo/SpinWeightedSpheroidalHarmonics.jl) for the angular functions. Units are $G = c = M = 1$; waveforms are per unit mass ratio $\mu$.
+(eccentric and inclined) orbit, and the gravitational waves it emits. The trajectory is a forced geodesic driven by instantaneous fluxes. The package is based on [KerrGeodesics.jl](https://github.com/CuberYyc808/KerrGeodesics.jl), which is used to compute the geodesic trajectories. The waveform computation uses [GeneralizedSasakiNakamura.jl](https://github.com/ricokaloklo/GeneralizedSasakiNakamura.jl) for the radial functions and [SpinWeightedSpheroidalHarmonics.jl](https://github.com/ricokaloklo/SpinWeightedSpheroidalHarmonics.jl) for the angular functions. Units are $G = c = M = 1$; waveforms are per unit mass ratio $\mu$.
 
 <p align="center">
   <img width="70%" src="examples/itp_animation.gif" alt="A generic orbit plunging into a Kerr black hole and its waveform">

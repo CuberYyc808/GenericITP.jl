@@ -17,11 +17,9 @@ waveform $h_+$ it emits (bottom) with all the $\ell\le 4$ modes.
 
 Julia 1.12 or later is required.
 
-Until the package is registered, clone it (`git clone https://github.com/CuberYyc808/GenericITP.jl`) and in Julia
-
 ```julia
 using Pkg
-Pkg.develop(path="GenericITP.jl")      # once registered: Pkg.add("GenericITP")
+Pkg.add("GenericITP")
 Pkg.precompile()
 ```
 

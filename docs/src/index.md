@@ -20,11 +20,13 @@ The package has two parts that meet only through a small interface ([`AbstractSo
 ```julia
 using Pkg
 Pkg.add("GenericITP")
+Pkg.precompile()
 ```
 
-Julia 1.12 or later is required. Until the package is registered, clone it and `Pkg.develop(path="GenericITP.jl")`;
-its dependencies (GeneralizedSasakiNakamura 0.10, SpinWeightedSpheroidalHarmonics 1.5, KerrGeodesics 0.5) come from the
-General registry.
+Julia 1.12 or later is required. The dependencies (GeneralizedSasakiNakamura 0.10, SpinWeightedSpheroidalHarmonics 1.5,
+KerrGeodesics 0.5) come from the General registry. The first installation downloads and precompiles about 300 packages,
+which takes 5–10 minutes (longer on Windows). Run it in a terminal before opening a notebook: in Jupyter the first
+`using GenericITP` otherwise sits on this step with no output.
 
 ## A first trajectory and waveform
 

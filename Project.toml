@@ -18,7 +18,7 @@ TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 [compat]
 Elliptic = "1"
 GeneralizedSasakiNakamura = "0.10"
-HDF5 = "0.17"
+HDF5 = "0.17, 0.18"
 KerrGeodesics = "0.5.2"
 LinearAlgebra = "1"
 OrdinaryDiffEq = "6, 7"
